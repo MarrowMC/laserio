@@ -5,7 +5,7 @@ Package {
     deps: [
         Dep { name: "prim", caps: [] },
         Dep { name: "kit_vanilla", caps: [] },
-        Dep { name: "ui", caps: [] },
+        Dep { name: "ui", allow_ffi: true, caps: [] },
         Dep { name: "layout", caps: [] },
         Dep { name: "theme", caps: [] },
         Dep { name: "marrow", caps: [] },
