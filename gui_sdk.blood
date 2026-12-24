@@ -750,7 +750,19 @@ priv fn lgs_viewport_center(pw: f32, ph: f32) -> (f32, f32) needs { marrow.Ui } 
     lgs_viewport_center_group(pw, ph, 0.0f32, 0.0f32)
 }
 
-priv fn lgs_slot_action_tag(act: marrow.SlotAction) -> Option<(u8, i64)> {
+priv fn lgs_views_slot_occupied(views: [marrow.ItemView], idx: i32) -> bool {
+    if idx < 0i32 {
+        return false
+    }
+    let u: u64 = idx.to_u64()
+    u < views.len() && lgs_view_occupied(views[u])
+}
+
+priv fn lgs_slot_action_tag(
+    act: marrow.SlotAction,
+    carried_empty: bool,
+    slot_occupied: bool,
+) -> Option<(u8, i64)> {
     match act {
         .None => .None,
         .PickupAll => .Some((SLOT_ACT_TAG_PICKUP_LEFT, 0i64)),
@@ -767,7 +779,16 @@ priv fn lgs_slot_action_tag(act: marrow.SlotAction) -> Option<(u8, i64)> {
             }
         }
         .Clone => .Some((SLOT_ACT_TAG_CLONE_CREATIVE, 0i64)),
-        .PickupAllMatching => .Some((SLOT_ACT_TAG_PICKUP_ALL, 0i64)),
+        .PickupAllMatching => {
+            // ui.slot_ex promotes a second left-click within 250 ms to PickupAllMatching
+            // without checking cursor state or slot occupancy; gather only works from an
+            // empty slot into a non-empty cursor, so downgrade other cases to PickupLeft.
+            if carried_empty || slot_occupied {
+                .Some((SLOT_ACT_TAG_PICKUP_LEFT, 0i64))
+            } else {
+                .Some((SLOT_ACT_TAG_PICKUP_ALL, 0i64))
+            }
+        }
         .QuickCraft { drag_mode, slot_count } => {
             let p: i64 = drag_mode.to_i64() | (slot_count.to_i64() << 8i64)
             .Some((SLOT_ACT_TAG_QUICK_CRAFT, p))
@@ -1382,7 +1403,7 @@ priv fn lgs_draw_holder_drawer(
                     meta_id: cnt,
                     pad2: 0u32,
                 }
-            } else if lgs_slot_action_tag(act) is .Some((tag, param)) {
+            } else if lgs_slot_action_tag(act, inp.cursor_empty, cnt > 0u32) is .Some((tag, param)) {
                 action = lgs_act(.SlotClick, holder_session_start.to_u32() + i.to_u32(), tag, param, inp.mods_mask)
             }
         }
@@ -1505,7 +1526,7 @@ pub fn draw_node_screen_sdk(
         if action.kind == .None && act != .None {
             if (act == .PickupHalf || act == .PlaceOne) && view.card_occupied[i] && !shift && !inp.cursor_has_cloner && inp.cursor_empty {
                 action = lgs_act(.OpenCard, i.to_u32(), 0u8, 0i64, inp.mods_mask)
-            } else if lgs_slot_action_tag(act) is .Some((tag, param)) {
+            } else if lgs_slot_action_tag(act, inp.cursor_empty, view.card_occupied[i] || lgs_views_slot_occupied(card_views, i.to_i32())) is .Some((tag, param)) {
                 action = lgs_act(.SlotClick, NODE_SLOT_CARD_START.to_u32() + i.to_u32(), tag, param, inp.mods_mask)
             }
         }
@@ -1516,7 +1537,7 @@ pub fn draw_node_screen_sdk(
     lgs_text("", "OC", px + 153.0f32, py + 60.0f32, 1.0f32, th.tokens.text_secondary, lgs_use_shadow(th))
     let oc_act: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, "laserio.node.oc", oc_view, 0u8, marrow.rect(px + 151.0f32, py + 69.0f32, 18.0f32, 18.0f32))
     if action.kind == .None && oc_act != .None {
-        if lgs_slot_action_tag(oc_act) is .Some((tag, param)) {
+        if lgs_slot_action_tag(oc_act, inp.cursor_empty, lgs_view_occupied(oc_view)) is .Some((tag, param)) {
             action = lgs_act(.SlotClick, NODE_SLOT_OVERCLOCKER.to_u32(), tag, param, inp.mods_mask)
         }
     }
@@ -1524,7 +1545,7 @@ pub fn draw_node_screen_sdk(
     // 36 real player inventory slots (27 main + 9 hotbar).
     let (pidx, pact): (i32, marrow.SlotAction) = kit_vanilla.mc_player_inventory_sdk(th, px + 7.0f32, py + 88.0f32, player_views)
     if action.kind == .None && pidx >= 0i32 && pact != .None {
-        if lgs_slot_action_tag(pact) is .Some((tag, param)) {
+        if lgs_slot_action_tag(pact, inp.cursor_empty, lgs_views_slot_occupied(player_views, pidx)) is .Some((tag, param)) {
             action = lgs_act(.SlotClick, NODE_SLOT_PLAYER_MAIN_START.to_u32() + pidx.to_u32(), tag, param, inp.mods_mask)
         }
     }
@@ -1702,7 +1723,7 @@ pub fn draw_card_screen_sdk(
             if action.kind == .None && f_act != .None {
                 if (f_act == .PickupHalf || f_act == .PlaceOne) && view.filter_kind != FILTER_NONE && inp.cursor_empty {
                     action = lgs_act(.OpenFilter, view.filter_kind.to_u32(), view.filter_kind, 0i64, inp.mods_mask)
-                } else if lgs_slot_action_tag(f_act) is .Some((tag, param)) {
+                } else if lgs_slot_action_tag(f_act, inp.cursor_empty, lgs_view_occupied(filter_view)) is .Some((tag, param)) {
                     action = lgs_act(.SlotClick, CARD_SLOT_FILTER.to_u32(), tag, param, inp.mods_mask)
                 }
             }
@@ -1722,7 +1743,7 @@ pub fn draw_card_screen_sdk(
         } else {
             let oc_act: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, "laserio.card.oc_slot", oc_view, 0u8, ocr)
             if action.kind == .None && oc_act != .None {
-                if lgs_slot_action_tag(oc_act) is .Some((tag, param)) {
+                if lgs_slot_action_tag(oc_act, inp.cursor_empty, lgs_view_occupied(oc_view)) is .Some((tag, param)) {
                     action = lgs_act(.SlotClick, CARD_SLOT_OVERCLOCKER.to_u32(), tag, param, inp.mods_mask)
                 }
             }
@@ -1918,7 +1939,7 @@ pub fn draw_card_screen_sdk(
     // 36 real player inventory slots.
     let (pidx, pact): (i32, marrow.SlotAction) = kit_vanilla.mc_player_inventory_sdk(th, px + 7.0f32, py + 88.0f32, player_views)
     if action.kind == .None && pidx >= 0i32 && pact != .None {
-        if lgs_slot_action_tag(pact) is .Some((tag, param)) {
+        if lgs_slot_action_tag(pact, inp.cursor_empty, lgs_views_slot_occupied(player_views, pidx)) is .Some((tag, param)) {
             action = lgs_act(.SlotClick, CARD_SLOT_PLAYER_MAIN_START.to_u32() + pidx.to_u32(), tag, param, inp.mods_mask)
         }
     }
@@ -2027,7 +2048,7 @@ pub fn draw_filter_screen_sdk(
         }
         let (pidx, pact): (i32, marrow.SlotAction) = kit_vanilla.mc_player_inventory_sdk(th, px + 7.0f32, py + 73.0f32, player_views)
         if action.kind == .None && pidx >= 0i32 && pact != .None {
-            if lgs_slot_action_tag(pact) is .Some((tag, param)) {
+            if lgs_slot_action_tag(pact, inp.cursor_empty, lgs_views_slot_occupied(player_views, pidx)) is .Some((tag, param)) {
                 action = lgs_act(.SlotClick, FILTER_SLOT_PLAYER_MAIN_START.to_u32() + pidx.to_u32(), tag, param, inp.mods_mask)
             }
         }
@@ -2175,7 +2196,7 @@ pub fn draw_filter_screen_sdk(
 
     let (pidx, pact): (i32, marrow.SlotAction) = kit_vanilla.mc_player_inventory_sdk(th, px + 19.0f32, py + 161.0f32, player_views)
     if action.kind == .None && pidx >= 0i32 && pact != .None {
-        if lgs_slot_action_tag(pact) is .Some((tag, param)) {
+        if lgs_slot_action_tag(pact, inp.cursor_empty, lgs_views_slot_occupied(player_views, pidx)) is .Some((tag, param)) {
             action = lgs_act(.SlotClick, FILTER_SLOT_PLAYER_MAIN_START.to_u32() + pidx.to_u32(), tag, param, inp.mods_mask)
         }
     }
@@ -2360,7 +2381,7 @@ pub fn draw_holder_screen_sdk(
                     meta_id: view.slot_counts[i].to_u32(),
                     pad2: 0u32,
                 }
-            } else if lgs_slot_action_tag(act) is .Some((tag, param)) {
+            } else if lgs_slot_action_tag(act, inp.cursor_empty, view.slot_counts[i] > 0u8 || lgs_views_slot_occupied(holder_views, i.to_i32())) is .Some((tag, param)) {
                 action = lgs_act(.SlotClick, HOLDER_SLOT_START.to_u32() + i.to_u32(), tag, param, inp.mods_mask)
             }
         }
@@ -2369,7 +2390,7 @@ pub fn draw_holder_screen_sdk(
 
     let (pidx, pact): (i32, marrow.SlotAction) = kit_vanilla.mc_player_inventory_sdk(th, px + 7.0f32, py + 73.0f32, player_views)
     if action.kind == .None && pidx >= 0i32 && pact != .None {
-        if lgs_slot_action_tag(pact) is .Some((tag, param)) {
+        if lgs_slot_action_tag(pact, inp.cursor_empty, lgs_views_slot_occupied(player_views, pidx)) is .Some((tag, param)) {
             action = lgs_act(.SlotClick, HOLDER_SLOT_PLAYER_MAIN_START.to_u32() + pidx.to_u32(), tag, param, inp.mods_mask)
         }
     }

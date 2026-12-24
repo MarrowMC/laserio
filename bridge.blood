@@ -882,6 +882,8 @@ pub const LASERIO_PLAYER_OFFHAND_SLOT: u16 = 40u16
 
 /// Total mirrored vanilla player inventory slots (`0..9` hotbar, `9..36` main, `36..40` armor, `40` offhand).
 pub const LASERIO_PLAYER_SLOT_MAX: u16 = 41u16
+/// Mirrored player cursor-carried slot index (41, matching WorldRead.player_item_details).
+pub const LASERIO_PLAYER_CARRIED_SLOT: u16 = 41u16
 
 /// Compact camera pose snapshot staged by the host or client for `on_world_render_instanced`.
 @derive(Copy, Eq)
@@ -1097,6 +1099,56 @@ pub fn laserio_stack_handle_to_slot(sh: marrow.StackHandle) -> storage.SlotStack
     storage.SlotStack.new(sh.key.bits, cnt, 64i32, aux_meta)
 }
 
+/// Resolves the maximum stack size for `key` in `player_id`'s mirrored `slot` (`0..=41`),
+/// preferring `WorldRead.player_item_details` when present and non-zero, and falling back to
+/// `laserio_resource_key_max_stack(key)` (`item_max_stack` for LaserIO items, `64` otherwise).
+pub fn laserio_player_slot_max_stack(
+    player_id: u32,
+    slot: u16,
+    key: resource.ResourceKey,
+) -> i64 needs { marrow.WorldRead } {
+    let fallback: i64 = laserio_resource_key_max_stack(key)
+    if slot <= LASERIO_PLAYER_CARRIED_SLOT {
+        if marrow.WorldRead.player_item_details(player_id, slot) is .Some(det) {
+            if det.max_stack > 0u32 {
+                let dm: i64 = det.max_stack.to_i64()
+                if laserio_item_id_from_resource_key(key).is_some() && fallback < dm {
+                    return fallback
+                }
+                return dm
+            }
+        }
+    }
+    fallback
+}
+
+/// Converts `sh` read from `player_id`'s inventory `slot` (`0..=41`) into a `storage.SlotStack`,
+/// querying `WorldRead.player_item_details` so non-LaserIO unstackables (`1`) and `16`-stack
+/// items keep their real stack limit instead of defaulting to `64`.
+pub fn laserio_player_slot_to_slot_stack(
+    player_id: u32,
+    slot: u16,
+    sh: marrow.StackHandle,
+) -> storage.SlotStack needs { marrow.WorldRead } {
+    let ss: storage.SlotStack = laserio_stack_handle_to_slot(sh)
+    if storage.SlotStack.is_empty(ss) {
+        return ss
+    }
+    let lim: i64 = laserio_player_slot_max_stack(player_id, slot, sh.key)
+    let ms: i32 = if lim <= 0i64 {
+        ss.max_stack
+    } else if lim > 2_147_483_647i64 {
+        2_147_483_647i32
+    } else {
+        lim.to_i32()
+    }
+    if ms == ss.max_stack {
+        ss
+    } else {
+        storage.SlotStack.new(ss.item_hash, ss.count, ms, ss.meta_id)
+    }
+}
+
 /// Converts a `storage.SlotStack` back into a `marrow.StackHandle`, emitting canonical 64-bit
 /// `XXH64` (`content.id_hash_full`) hashes for LaserIO items and blocks, preserving full 64-bit
 /// `slot.item_hash` for non-LaserIO items, and storing `meta_id` in `aux_val`.
@@ -1175,7 +1227,11 @@ pub fn laserio_player_inv_transfer(
     }
     let cur: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, slot)
     let empty: bool = marrow.stack_handle_is_empty(cur)
-    let limit: i64 = laserio_resource_key_max_stack(key)
+    let limit: i64 = if empty {
+        laserio_resource_key_max_stack(key)
+    } else {
+        laserio_player_slot_max_stack(player_id, slot, key)
+    }
     let moved: i64 = 0i64
     let next_amt: i64 = if empty { 0i64 } else { cur.amount }
 
