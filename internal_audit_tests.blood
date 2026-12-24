@@ -621,7 +621,7 @@ test "lia_live_hooks_card_cloner_consumes_and_refunds_oc_and_filter" {
     let na: u32 = NODE_NONE
     let nb: u32 = NODE_NONE
     let nc: u32 = NODE_NONE
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -638,7 +638,7 @@ test "lia_live_hooks_card_cloner_consumes_and_refunds_oc_and_filter" {
         dim: 0i32, x: 4i32, y: 64i32, z: 0i32,
         block_hash: content.id_hash_full("laserio:laser_node"), clicked_face: graph.DIR_UP,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(a) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         let .Some(b) = live_state_node_at(0i32, 2i32, 64i32, 0i32) else { assert false; return }
@@ -661,31 +661,31 @@ test "lia_live_hooks_card_cloner_consumes_and_refunds_oc_and_filter" {
     }
     // Sneak-copy from A.
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } { on_item_action() }
+    provide { marrow.SimHost(sim) } { on_item_action() }
     // Paste onto B -> must succeed AND consume all 4 OCs from player inventory!
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_NORTH, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         assert live_state_get_card(nb, graph.DIR_NORTH, 0u64).overclockers == 4u8
         assert lia_count_player_item(pid, oc_rk) == 0i64
     }
     // Paste onto C with 0 OCs left -> must fail (no dupe!).
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 4i32, 64i32, 0i32, graph.DIR_NORTH, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         assert live_state_get_card(nc, graph.DIR_NORTH, 0u64).overclockers == 0u8
         assert lia_count_player_item(pid, oc_rk) == 0i64
     }
     // Equip B with a FilterBasic, copy blank C (0 OC, no filter), paste onto B -> refunds 4 OCs + FilterBasic!
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let fb: FilterDef = FilterDef.new(FILTER_BASIC)
         assert FilterDef.set_slot(mut fb, 0u64, resource.key_new(.Item, 55u32, 0u32), 1i64)
         assert live_state_set_card_filter(nb, graph.DIR_NORTH, 0u64, move fb) != FILTER_NONE_ID
     }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 4i32, 64i32, 0i32, graph.DIR_NORTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } { on_item_action() }
+    provide { marrow.SimHost(sim) } { on_item_action() }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_NORTH, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         let after_b: CardConfig = live_state_get_card(nb, graph.DIR_NORTH, 0u64)
         assert after_b.overclockers == 0u8 && after_b.filter_id == FILTER_NONE_ID
@@ -710,7 +710,7 @@ test "lia_live_hooks_card_cloner_consumes_and_refunds_oc_and_filter" {
     }))) is .Some(raw_p2) {
         marrow.sim_push_packet(sim, ch_c2s, pid, raw_p2.view_of())
     }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         assert live_state_get_card(nc, graph.DIR_NORTH, 0u64).overclockers == 4u8
         assert live_state_get_card(nb, graph.DIR_NORTH, 0u64).overclockers == 0u8
@@ -932,7 +932,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
     let st: LaserLiveState = LaserLiveState.new()
     let _: u32 = LaserWorld.add_node(mut st.world, 0i32, graph.pack_pos(0i32, 64i32, 0i32), .Node, graph.DIR_DOWN)
     let cache: LioRenderCache = LioRenderCache.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let rs_nan: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, nan32, nan32, 64.0f32, 0.0f32, 64.0f32, .None)
         assert rs_nan.mesh_instances_submitted == 0u32 && rs_nan.beam_segments_submitted == 0u32
         let rs_ok: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.0f32, 0.0f32, 64.0f32, 0.0f32, 64.0f32, .None)
@@ -945,14 +945,14 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
 
     // Zero empty or duplicate UI node IDs across all 5 SDK v2 screens (and all card/mode/filter variants).
     let inp: LioGuiInput = lia_empty_gui_input()
-    let th: kit_vanilla.VanillaTheme = provide { marrow.SimHostV2(sim) } { lio_sdk_theme_from_ui() }
+    let th: kit_vanilla.VanillaTheme = provide { marrow.SimHost(sim) } { lio_sdk_theme_from_ui() }
     let empty_cards: Vec<marrow.ItemView> = Vec.new<marrow.ItemView>()
     let empty_holder: Vec<marrow.ItemView> = Vec.new<marrow.ItemView>()
     let empty_player: Vec<marrow.ItemView> = Vec.new<marrow.ItemView>()
     let empty_tips: Vec<LioCardTooltipInfo> = Vec.new<LioCardTooltipInfo>()
 
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let nv: LioNodeSdkView = LioNodeSdkView {
             active_face: graph.DIR_NORTH, face_card_counts: [1u8; 6], face_has_adj: [true; 6],
             show_particles: true, holder_docked: true, holder_auto_pull: true,
@@ -968,7 +968,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
         let cm: u8 = 0u8
         while cm < max_m {
             marrow.sim_advance_frame(sim)
-            provide { marrow.SimHostV2(sim) } {
+            provide { marrow.SimHost(sim) } {
                 let cc: CardConfig = CardConfig.new(ck)
                 cc.mode = cm
                 let cv: LioCardSdkView = LioCardSdkView {
@@ -989,7 +989,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
     let fk: u8 = FILTER_BASIC
     while fk <= FILTER_NBT {
         marrow.sim_advance_frame(sim)
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             let fv: LioFilterSdkView = LioFilterSdkView {
                 filter_kind: fk, allow_list: true, match_meta: false, is_mb: false,
                 from_card: true, selected_idx: -1i32, input_text: "test",
@@ -1002,7 +1002,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
     }
 
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let conv: LioConnectorSdkView = LioConnectorSdkView {
             is_connector: true, is_advanced: true, from_node: true,
             r: 255u8, g: 0u8, b: 0u8, a: 84u8, wrench_alpha: 0u8, show_particles: true,
@@ -1014,7 +1014,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
     lia_assert_unique_nonempty_ui_ids(sim)
 
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let hv: LioHolderSdkView = LioHolderSdkView {
             auto_pull: true, slot_is_card: [false; 15], slot_counts: [0u8; 15],
         }
@@ -1203,19 +1203,19 @@ priv layer LiaFaultyWorldWrite(
     fault: std.sync.Shared<std.sync.Mutex<LiaFaultCfg>>,
 ): marrow.WorldWrite {
     fn set_block(dim: i32, x: i32, y: i32, z: i32, state_id: u32) {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.set_block(dim, x, y, z, state_id) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_block(dim, x, y, z, state_id) }
     }
     fn fill_box(dim: i32, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, state_id: u32) {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.fill_box(dim, x0, y0, z0, x1, y1, z1, state_id) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.fill_box(dim, x0, y0, z0, x1, y1, z1, state_id) }
     }
     fn spawn_entity(def_id: u32, dim: i32, pos: marrow.Vec3d, half_w: f32, height: f32, max_hp: f32) -> ai.EntityId {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.spawn_entity(def_id, dim, pos, half_w, height, max_hp) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.spawn_entity(def_id, dim, pos, half_w, height, max_hp) }
     }
     fn apply_damage(target: ai.EntityId, damage_type: u64, amount: f32, attacker: ai.EntityId) -> marrow.DamageEvent {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.apply_damage(target, damage_type, amount, attacker) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.apply_damage(target, damage_type, amount, attacker) }
     }
     fn play_sound(sound_hash: u64, voice_id: u64, dim: i32, pos: marrow.Vec3d, volume: f32, pitch: f32, flags: u16) {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.play_sound(sound_hash, voice_id, dim, pos, volume, pitch, flags) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.play_sound(sound_hash, voice_id, dim, pos, volume, pitch, flags) }
     }
     fn set_player_slot(player_id: u32, slot: u16, stack: marrow.StackHandle) -> bool {
         let mid: u32 = if stack.aux_val != 0u64 {
@@ -1226,7 +1226,7 @@ priv layer LiaFaultyWorldWrite(
         std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault, |mut cfg: LiaFaultCfg| {
             cfg.intern_events.push(LIA_EV_TAG_SLOT | mid.to_u64())
         })
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.set_player_slot(player_id, slot, stack) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_player_slot(player_id, slot, stack) }
     }
     fn set_carried(player_id: u32, stack: marrow.StackHandle) -> bool {
         let mid: u32 = if stack.aux_val != 0u64 {
@@ -1237,7 +1237,7 @@ priv layer LiaFaultyWorldWrite(
         std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault, |mut cfg: LiaFaultCfg| {
             cfg.intern_events.push(LIA_EV_TAG_CARRIED | mid.to_u64())
         })
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.set_carried(player_id, stack) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_carried(player_id, stack) }
     }
     fn drop_item(dim: i32, pos: marrow.Vec3d, stack: resource.ResourceStack) -> ai.EntityId {
         let mid: u32 = resource_key_meta_id(stack.key)
@@ -1248,7 +1248,7 @@ priv layer LiaFaultyWorldWrite(
         if deny {
             return ai.ENTITY_NULL
         }
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.drop_item(dim, pos, stack) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.drop_item(dim, pos, stack) }
     }
     fn storage_transfer(
         dim: i32,
@@ -1269,45 +1269,45 @@ priv layer LiaFaultyWorldWrite(
             }
             if cap > 0i64 && cap < std.i64.abs(signed_delta) {
                 let part: i64 = if signed_delta > 0i64 { cap } else { -cap }
-                let tr: marrow.TransferResult = provide { marrow.SimHostV2(s) } {
+                let tr: marrow.TransferResult = provide { marrow.SimHost(s) } {
                     marrow.WorldWrite.storage_transfer(dim, x, y, z, face, key, part, false)
                 }
                 return marrow.TransferResult { moved: tr.moved, remaining: signed_delta - tr.moved, simulated: false }
             }
         }
-        provide { marrow.SimHostV2(s) } {
+        provide { marrow.SimHost(s) } {
             marrow.WorldWrite.storage_transfer(dim, x, y, z, face, key, signed_delta, simulate)
         }
     }
     fn mark_section_dirty(dim: i32, sx: i32, sy: i32, sz: i32) {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.mark_section_dirty(dim, sx, sy, sz) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.mark_section_dirty(dim, sx, sy, sz) }
     }
     fn open_screen(player_id: u32, screen_id: u16, dim: i32, x: i32, y: i32, z: i32) -> bool {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.open_screen(player_id, screen_id, dim, x, y, z) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.open_screen(player_id, screen_id, dim, x, y, z) }
     }
     fn port_register(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, access: u8, capacity: i64) -> bool {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_register(dim, x, y, z, face, domain, access, capacity) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_register(dim, x, y, z, face, domain, access, capacity) }
     }
     fn port_unregister(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> bool {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_unregister(dim, x, y, z, face, domain) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_unregister(dim, x, y, z, face, domain) }
     }
     fn port_insert(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64, simulate: bool) -> i64 {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_insert(dim, x, y, z, face, domain, resource_hash, meta_id, amount, simulate) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_insert(dim, x, y, z, face, domain, resource_hash, meta_id, amount, simulate) }
     }
     fn port_extract(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64, simulate: bool) -> i64 {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_extract(dim, x, y, z, face, domain, resource_hash, meta_id, max_amount, simulate) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_extract(dim, x, y, z, face, domain, resource_hash, meta_id, max_amount, simulate) }
     }
     fn port_transfer(src_dim: i32, sx: i32, sy: i32, sz: i32, sface: u8, dst_dim: i32, dx: i32, dy: i32, dz: i32, dface: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64) -> i64 {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_transfer(src_dim, sx, sy, sz, sface, dst_dim, dx, dy, dz, dface, domain, resource_hash, meta_id, max_amount) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_transfer(src_dim, sx, sy, sz, sface, dst_dim, dx, dy, dz, dface, domain, resource_hash, meta_id, max_amount) }
     }
     fn player_effect(player_entity_id: u64, effect_hash: u64, duration_ticks: i32, amplifier: u8, ambient: bool, show_particles: bool) -> bool {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.player_effect(player_entity_id, effect_hash, duration_ticks, amplifier, ambient, show_particles) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.player_effect(player_entity_id, effect_hash, duration_ticks, amplifier, ambient, show_particles) }
     }
     fn port_sync_state(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64) -> bool {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_sync_state(dim, x, y, z, face, domain, resource_hash, meta_id, amount) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_sync_state(dim, x, y, z, face, domain, resource_hash, meta_id, amount) }
     }
     fn close_screen() -> bool {
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.close_screen() }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.close_screen(marrow.LOCAL_PLAYER_ID) }
     }
     fn component_intern(meta_id: u32, payload: [u8]) -> bool {
         let deny: bool = std.sync.Shared.with_mutex<LiaFaultCfg, bool>(fault, |mut cfg: LiaFaultCfg| -> bool {
@@ -1317,7 +1317,7 @@ priv layer LiaFaultyWorldWrite(
         if deny {
             return false
         }
-        provide { marrow.SimHostV2(s) } { marrow.WorldWrite.component_intern(meta_id, payload) }
+        provide { marrow.SimHost(s) } { marrow.WorldWrite.component_intern(meta_id, payload) }
     }
 }
 
@@ -1394,7 +1394,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
     let nb: u32 = NODE_NONE
     let orig_fid: u32 = FILTER_NONE_ID
     let ch_place: u64 = marrow.channel_hash(LASER_EV_CHANNEL_BLOCK_PLACE)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -1406,7 +1406,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         dim: 0i32, x: 2i32, y: 64i32, z: 0i32,
         block_hash: content.id_hash_full("laserio:laser_node"), clicked_face: graph.DIR_UP,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(a) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         let .Some(b) = live_state_node_at(0i32, 2i32, 64i32, 0i32) else { assert false; return }
@@ -1439,7 +1439,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
     }
     // Copy blank card from A into cloner.
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         lia_clear_live_dirty()
     }
@@ -1454,7 +1454,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         let cap_len: u64 = fill_levels[fi]
         let base_meta: u64 = 0u64
         let base_c2s: u64 = 0u64
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             lia_set_pending_drops(cap_len)
             lia_clear_live_dirty()
             let (dl, ml, dirty0, c0) = lia_live_drop_and_meta_stats()
@@ -1464,7 +1464,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         }
         // Path 1: on_block_interact
         marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_NORTH, 0u32, h_cloner))
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             provide { LiaFaultyWorldWrite(sim, fault) } { on_block_interact() }
             let cur: CardConfig = live_state_get_card(nb, graph.DIR_NORTH, 0u64)
             assert cur.overclockers == 4u8 && cur.filter_id == orig_fid && cur.channel == 5u8 && cur.mode == MODE_EXTRACT
@@ -1474,7 +1474,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         }
         // Path 2: on_item_action
         marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_NORTH, 0u32, h_cloner))
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             provide { LiaFaultyWorldWrite(sim, fault) } { on_item_action() }
             let cur: CardConfig = live_state_get_card(nb, graph.DIR_NORTH, 0u64)
             assert cur.overclockers == 4u8 && cur.filter_id == orig_fid && cur.channel == 5u8 && cur.mode == MODE_EXTRACT
@@ -1487,7 +1487,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         }))) is .Some(raw_paste) {
             marrow.sim_push_packet(sim, ch_c2s, pid, raw_paste.view_of())
         }
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             provide { LiaFaultyWorldWrite(sim, fault) } { on_net_c2s() }
             let cur: CardConfig = live_state_get_card(nb, graph.DIR_NORTH, 0u64)
             assert cur.overclockers == 4u8 && cur.filter_id == orig_fid && cur.channel == 5u8 && cur.mode == MODE_EXTRACT
@@ -1498,7 +1498,7 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
     }
 
     // Also verify positive oc_delta (+2) + evicted filter rejects at 4,096 without withdrawing OCs.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let mid: CardConfig = CardConfig.new(CARD_ITEM)
         mid.overclockers = 2u8
         assert live_state_set_card(na, graph.DIR_NORTH, 0u64, mid)
@@ -1512,9 +1512,9 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         lia_set_pending_drops(LHK_PENDING_DROPS_MAX)
     }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } { on_item_action() }
+    provide { marrow.SimHost(sim) } { on_item_action() }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_SOUTH, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_item_action() }
         let cur: CardConfig = live_state_get_card(nb, graph.DIR_SOUTH, 0u64)
         assert cur.overclockers == 0u8 && cur.filter_id == orig_fid
@@ -1528,17 +1528,17 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
         assert live_state_set_card(na, graph.DIR_NORTH, 0u64, blank2)
     }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } { on_item_action() }
+    provide { marrow.SimHost(sim) } { on_item_action() }
 
     // Non-refunding paste at 4,096 succeeds cleanly.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let plain: CardConfig = CardConfig.new(CARD_ITEM)
         plain.channel = 9u8
         assert live_state_set_card(nb, graph.DIR_EAST, 0u64, plain)
         lia_set_pending_drops(LHK_PENDING_DROPS_MAX)
     }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_EAST, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_item_action() }
         assert live_state_get_card(nb, graph.DIR_EAST, 0u64).channel == 2u8
         let (dl, _, _, _) = lia_live_drop_and_meta_stats()
@@ -1546,11 +1546,11 @@ test "lia_card_cloner_full_drop_queue_rejects_all_three_paths" {
     }
 
     // At 4,094 (2 free slots), pasting blank onto upgraded nb succeeds and queues both stacks losslessly.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_set_pending_drops(LHK_PENDING_DROPS_MAX - 2u64)
     }
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 64i32, 0i32, graph.DIR_NORTH, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_item_action() }
         let after: CardConfig = live_state_get_card(nb, graph.DIR_NORTH, 0u64)
         assert after.overclockers == 0u8 && after.filter_id == FILTER_NONE_ID && after.channel == 2u8
@@ -1577,7 +1577,7 @@ priv fn lia_step_live_faulty(
     mut w: LaserWorld,
     meta: component.ComponentInternTable,
 ) -> StepStats {
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } {
             provide { LaserWorldV2(0u64) } {
                 LaserWorld.step_live(mut w, meta)
@@ -1611,7 +1611,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     ext1.extract_amt = 10i64
     assert LaserWorld.set_card(mut w1, na1, graph.DIR_UP, 0u64, ext1)
     assert LaserWorld.set_card(mut w1, nb1, graph.DIR_UP, 0u64, CardConfig.new(CARD_ITEM))
-    provide { marrow.SimHostV2(sim1) } {
+    provide { marrow.SimHost(sim1) } {
         let _ = marrow.WorldWrite.storage_transfer(0i32, 10i32, 65i32, 0i32, mesh.FACE_DOWN, iron, 10i64, false)
     }
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault1, |mut cfg: LiaFaultCfg| -> () {
@@ -1623,7 +1623,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     let st1: StepStats = lia_step_live_faulty(sim1, fault1, mut w1, meta)
     assert st1.units_moved == 4i64
     assert w1.pending_refunds.len() == 1u64 && w1.pending_refunds[0u64].amount == 6i64
-    provide { marrow.SimHostV2(sim1) } {
+    provide { marrow.SimHost(sim1) } {
         assert lia_count_port_item(10i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == 0i64
         assert lia_count_port_item(12i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == 4i64
     }
@@ -1649,7 +1649,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     })
     let _ = lia_step_live_faulty(sim1, fault1, mut w1, meta)
     assert w1.pending_refunds.len() == 0u64
-    provide { marrow.SimHostV2(sim1) } {
+    provide { marrow.SimHost(sim1) } {
         assert lia_count_port_item(10i32, 65i32, 0i32, mesh.FACE_DOWN, iron) + lia_count_port_item(12i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == 10i64
     }
 
@@ -1669,7 +1669,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     }
     assert LaserWorld.set_card(mut w1, na1, graph.DIR_UP, 0u64, ext1)
     let src_before: i64 = 0i64
-    provide { marrow.SimHostV2(sim1) } {
+    provide { marrow.SimHost(sim1) } {
         src_before = lia_count_port_item(10i32, 65i32, 0i32, mesh.FACE_DOWN, iron)
     }
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault1, |mut cfg: LiaFaultCfg| -> () {
@@ -1679,7 +1679,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     let st_full: StepStats = lia_step_live_faulty(sim1, fault1, mut w1, meta)
     assert st_full.units_moved == 0i64
     assert w1.pending_refunds.len() == MAX_LIVE_PENDING_REFUNDS
-    provide { marrow.SimHostV2(sim1) } {
+    provide { marrow.SimHost(sim1) } {
         assert lia_count_port_item(10i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == src_before
     }
 
@@ -1706,7 +1706,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     stk2.filter_id = FilterPool.insert(mut w2.filters, move fc2)
     assert LaserWorld.set_card(mut w2, na2, graph.DIR_UP, 0u64, CardConfig.new(CARD_ITEM))
     assert LaserWorld.set_card(mut w2, nb2, graph.DIR_UP, 0u64, stk2)
-    provide { marrow.SimHostV2(sim2) } {
+    provide { marrow.SimHost(sim2) } {
         let _ = marrow.WorldWrite.storage_transfer(0i32, 20i32, 65i32, 0i32, mesh.FACE_DOWN, iron, 10i64, false)
     }
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault2, |mut cfg: LiaFaultCfg| -> () {
@@ -1724,7 +1724,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     })
     let _ = lia_step_live_faulty(sim2, fault2, mut w2, meta)
     assert w2.pending_refunds.len() == 0u64
-    provide { marrow.SimHostV2(sim2) } {
+    provide { marrow.SimHost(sim2) } {
         assert lia_count_port_item(20i32, 65i32, 0i32, mesh.FACE_DOWN, iron) + lia_count_port_item(22i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == 10i64
     }
 
@@ -1752,7 +1752,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     stk3.filter_id = FilterPool.insert(mut w3.filters, move fb3)
     assert LaserWorld.set_card(mut w3, na3, graph.DIR_UP, 0u64, CardConfig.new(CARD_ITEM))
     assert LaserWorld.set_card(mut w3, nb3, graph.DIR_UP, 0u64, stk3)
-    provide { marrow.SimHostV2(sim3) } {
+    provide { marrow.SimHost(sim3) } {
         let _ = marrow.WorldWrite.storage_transfer(0i32, 30i32, 65i32, 0i32, mesh.FACE_DOWN, iron, 10i64, false)
     }
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault3, |mut cfg: LiaFaultCfg| -> () {
@@ -1770,7 +1770,7 @@ test "lia_step_live_short_write_and_rejected_refund_retains_and_recovers" {
     })
     let _ = lia_step_live_faulty(sim3, fault3, mut w3, meta)
     assert w3.pending_refunds.len() == 0u64
-    provide { marrow.SimHostV2(sim3) } {
+    provide { marrow.SimHost(sim3) } {
         assert lia_count_port_item(30i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == 8i64
         assert lia_count_port_item(32i32, 65i32, 0i32, mesh.FACE_DOWN, iron) == 2i64
     }
@@ -1963,7 +1963,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
 
     let na: u32 = NODE_NONE
     let nb: u32 = NODE_NONE
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -1976,7 +1976,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
         dim: 0i32, x: 2i32, y: 64i32, z: 0i32,
         block_hash: content.id_hash_full("laserio:laser_node"), clicked_face: graph.DIR_UP,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(a) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         let .Some(b) = live_state_node_at(0i32, 2i32, 64i32, 0i32) else { assert false; return }
@@ -2001,7 +2001,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
     }
     // Copy zero-upgrade card from A.
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         assert live_state_open_card_screen(nb, graph.DIR_NORTH, 0u8, pid)
         let (open0, rev0, oc0, carried0, _) = lia_session_snapshot(CARD_SLOT_OVERCLOCKER)
@@ -2025,7 +2025,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
         is_creative: false,
         param: 0i32,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         assert live_state_get_card(nb, graph.DIR_NORTH, 0u64).overclockers == 0u8
         let (open1, rev1, oc1, carried1, _) = lia_session_snapshot(CARD_SLOT_OVERCLOCKER)
@@ -2048,7 +2048,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
         is_creative: false,
         param: 0i32,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         let (_, rev2, oc2, carried2, _) = lia_session_snapshot(CARD_SLOT_OVERCLOCKER)
         assert rev2 == 2u32
@@ -2058,7 +2058,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
     }
 
     // 2. When the player has room in inventory, the refunded overclocker syncs into the open session.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.set_player_slot(pid, 9u16, marrow.stack_handle_empty())
         let two_oc: CardConfig = CardConfig.new(CARD_ITEM)
         two_oc.overclockers = 2u8
@@ -2070,7 +2070,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
     }))) is .Some(raw_paste2) {
         marrow.sim_push_packet(sim, ch_c2s, pid, raw_paste2.view_of())
     }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         let (_, rev3, inv_slot0, _, _) = lia_session_snapshot(CARD_SLOT_PLAYER_MAIN_START)
         assert rev3 == 1u32 && inv_slot0.count == 2i32
@@ -2079,7 +2079,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
     }
 
     // 3. Node screen and Filter screen referencing the pasted card also refresh and bump revision.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.set_player_slot(pid, 10u16, marrow.stack_handle_empty())
         let fb: FilterDef = FilterDef.new(FILTER_BASIC)
         assert FilterDef.set_slot(mut fb, 0u64, resource.key_new(.Item, 44u32, 0u32), 1i64)
@@ -2100,7 +2100,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
     }))) is .Some(raw_paste3) {
         marrow.sim_push_packet(sim, ch_c2s, pid, raw_paste3.view_of())
     }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         let (_, rev_n, cs0, _, _) = lia_session_snapshot(NODE_SLOT_CARD_START)
         assert rev_n == 1u32 && cs0.meta_id == FILTER_NONE_ID
@@ -2128,7 +2128,7 @@ test "lia_c2s_cloner_paste_refreshes_open_session_and_bumps_revision" {
     }))) is .Some(raw_paste4) {
         marrow.sim_push_packet(sim, ch_c2s, pid, raw_paste4.view_of())
     }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         let (_, rev_f, _, _, afid) = lia_session_snapshot(0u16)
         assert rev_f == 1u32 && afid == FILTER_NONE_ID
@@ -2151,7 +2151,7 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
 
     let na: u32 = NODE_NONE
     let nb: u32 = NODE_NONE
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -2166,7 +2166,7 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
     }))
     marrow.sim_add_storage_port(sim, 0i32, 10i32, 65i32, 0i32, 0x3Fu8, item_mask, 4u64, 64i64)
     marrow.sim_add_storage_port(sim, 0i32, 12i32, 65i32, 0i32, 0x3Fu8, item_mask, 4u64, 64i64)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(a) = live_state_node_at(0i32, 10i32, 64i32, 0i32) else { assert false; return }
         let .Some(b) = live_state_node_at(0i32, 12i32, 64i32, 0i32) else { assert false; return }
@@ -2228,7 +2228,7 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_dirty = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_server_tick() }
         let (rc, rtot) = lia_pending_refund_stats()
         assert rc == 1u64 && rtot == 4i64
@@ -2240,13 +2240,13 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
 
     // 2. Queue 1 cloner overclocker drop (deny_drops = true, full player inv).
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 10i32, 64i32, 0i32, graph.DIR_SOUTH, LIA_FLAG_SNEAKING, h_cloner))
-    provide { marrow.SimHostV2(sim) } { on_item_action() }
-    provide { marrow.SimHostV2(sim) } { lia_clear_live_dirty() }
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    provide { marrow.SimHost(sim) } { lia_clear_live_dirty() }
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_dirty = false
     })
     marrow.sim_set_event_context(sim, lia_make_ev(LIA_HOOK_ITEM_ACTION, pid, 0i32, 12i32, 64i32, 0i32, graph.DIR_SOUTH, 0u32, h_cloner))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_item_action() }
         let (dl, _, dirty2, _) = lia_live_drop_and_meta_stats()
         assert dl == 1u64 && dirty2
@@ -2287,7 +2287,7 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_dirty = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_server_tick() }
         let (rc3, rtot3) = lia_pending_refund_stats()
         assert rc3 == 1u64 && rtot3 == 2i64
@@ -2298,7 +2298,7 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
     assert sd3
 
     // 4. Draining pending_drops with delivered == 0 marks live state and host Save dirty.
-    provide { marrow.SimHostV2(sim) } { lia_clear_live_dirty() }
+    provide { marrow.SimHost(sim) } { lia_clear_live_dirty() }
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(fault, |mut cfg: LiaFaultCfg| -> () {
         cfg.src_insert_cap = 0i64
         cfg.deny_drops = false
@@ -2306,7 +2306,7 @@ test "lia_mtlv_persists_pending_refunds_and_drops_and_marks_dirty" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_dirty = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_server_tick() }
         let (dl4, _, dirty4, _) = lia_live_drop_and_meta_stats()
         assert dl4 == 0u64 && dirty4
@@ -2440,19 +2440,19 @@ priv layer LiaFaultySave(
         if should_fail {
             return false
         }
-        provide { marrow.SimHostV2(s) } { marrow.Save.save_blob(key, data) }
+        provide { marrow.SimHost(s) } { marrow.Save.save_blob(key, data) }
     }
     fn load_blob(key: u64, mut out: [u8]) -> i64 {
-        provide { marrow.SimHostV2(s) } { marrow.Save.load_blob(key, mut out) }
+        provide { marrow.SimHost(s) } { marrow.Save.load_blob(key, mut out) }
     }
     fn mark_dirty() {
-        provide { marrow.SimHostV2(s) } { marrow.Save.mark_dirty() }
+        provide { marrow.SimHost(s) } { marrow.Save.mark_dirty() }
     }
     fn cfg_get(key: str, fallback: str) -> str {
-        provide { marrow.SimHostV2(s) } { marrow.Save.cfg_get(key, fallback) }
+        provide { marrow.SimHost(s) } { marrow.Save.cfg_get(key, fallback) }
     }
     fn cfg_set(key: str, val: str) {
-        provide { marrow.SimHostV2(s) } { marrow.Save.cfg_set(key, val) }
+        provide { marrow.SimHost(s) } { marrow.Save.cfg_set(key, val) }
     }
 }
 
@@ -2582,7 +2582,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
     let world_key: u64 = save.world_save_schema_hash(MOD_ID)
 
     // 1. Place a node, save a baseline snapshot, and verify metadata is embedded inline in world_key.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -2591,7 +2591,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
         dim: 0i32, x: 4i32, y: 64i32, z: 4i32,
         block_hash: content.id_hash_full("laserio:laser_node"), clicked_face: graph.DIR_DOWN,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         on_world_save()
         assert !live_state_snapshot().dirty
@@ -2604,7 +2604,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
     // 2. Fill st.meta past the old 4 MiB cap (5 x 900 KiB = ~4.5 MiB), then break the node with a
     // configured card while drop_item fails so the card is queued in pending_drops (tag 14).
     let filler_ids: [u32; 5] = [0u32; 5]
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -2640,7 +2640,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
         player_id: pid, dim: 0i32, x: 4i32, y: 64i32, z: 4i32,
     }))
     let queued_card_mid: u32 = component.META_ID_EMPTY
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -2671,7 +2671,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
         c.reject_key = world_key
         c.reject_active = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultySave(sim, save_fault) } { on_world_save() }
         assert live_state_snapshot().dirty
         // Immediately reload into a fresh state before retrying: baseline node and empty meta only.
@@ -2688,7 +2688,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
     assert lia_read_sim_blob_len(sim, LASERIO_SAVE_KEY_META) == -1i64
 
     // 5. Normal on_world_save succeeds past 4 MiB, clears dirty, and reload resolves the queued card and fillers.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_save()
         assert !live_state_snapshot().dirty
         assert lia_read_sim_blob_len(sim, LASERIO_SAVE_KEY_META) == -1i64
@@ -2771,7 +2771,7 @@ test "lia_meta_side_blob_over_4mib_roundtrips_and_fails_closed_on_cap_or_write_e
         s.save_blobs.insert(world_key, move legacy_world)
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, lia_make_truncated_meta_blob())
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let fresh: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut fresh)
         assert fresh.load_failed
@@ -2787,7 +2787,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
     let world_key: u64 = save.world_save_schema_hash(MOD_ID)
 
     // 1. Missing world on fresh sim is not a load failure; subsequent saves succeed.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -2799,7 +2799,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
         dim: 0i32, x: 2i32, y: 64i32, z: 2i32,
         block_hash: content.id_hash_full("laserio:laser_node"), clicked_face: graph.DIR_DOWN,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         on_world_save()
         assert !live_state_snapshot().dirty
@@ -2817,7 +2817,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(legacy_env.view_of()))
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, lia_copy_vec_u8(trunc_meta.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -2834,7 +2834,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
         dim: 0i32, x: 8i32, y: 64i32, z: 8i32,
         block_hash: content.id_hash_full("laserio:laser_node"), clicked_face: graph.DIR_DOWN,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         assert live_state_snapshot().dirty
         assert lia_live_load_failed()
@@ -2851,7 +2851,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
         s.save_blobs.insert(world_key, lia_copy_vec_u8(bad_env.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         on_world_load()
         assert lia_live_load_failed()
@@ -2862,7 +2862,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(world_key, Vec.new<u8>())
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert lia_live_load_failed()
         on_world_save()
@@ -2879,7 +2879,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(bad_inline_env.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert lia_live_load_failed()
         on_world_save()
@@ -2896,7 +2896,7 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(good_world.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert !lia_live_load_failed()
         assert live_state_snapshot().node_count == 1u32
@@ -2909,14 +2909,14 @@ test "lia_rejected_load_blocks_save_and_shutdown_until_clean_recovery" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(bad_env.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert lia_live_load_failed()
     }
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         let _: Option<Vec<u8>> = s.save_blobs.remove(world_key)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert !lia_live_load_failed()
         on_world_save()
@@ -2952,7 +2952,7 @@ test "lia_failed_world_write_reload_restores_baseline_and_empty_meta" {
 
     // 2. Load legacy baseline, intern filler metadata + break node with a configured card (drop denied).
     let filler_id: u32 = component.META_ID_EMPTY
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -2986,7 +2986,7 @@ test "lia_failed_world_write_reload_restores_baseline_and_empty_meta" {
     marrow.sim_push_packet(sim, ch_break, pid, encode_block_break_event(LaserBlockBreakEvent {
         player_id: pid, dim: 0i32, x: 4i32, y: 64i32, z: 4i32,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
     }
 
@@ -2995,7 +2995,7 @@ test "lia_failed_world_write_reload_restores_baseline_and_empty_meta" {
         c.reject_key = world_key
         c.reject_active = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultySave(sim, save_fault) } { on_world_save() }
         assert live_state_snapshot().dirty
         reset_live_state()
@@ -3020,14 +3020,14 @@ test "lia_failed_world_write_reload_restores_baseline_and_empty_meta" {
     assert std.bytes.eq(lia_copy_sim_blob(sim, LASERIO_SAVE_KEY_META).view_of(), base_legacy_meta.view_of())
 
     // 4. After saving cleanly (upgrading to inline MTLV_TAG_META), a stale corrupt legacy key is ignored.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_save()
         assert !live_state_snapshot().dirty
     }
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, lia_make_truncated_meta_blob())
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -3086,7 +3086,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(legacy_env.view_of()))
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, lia_copy_vec_u8(meta_blob.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -3099,7 +3099,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -3133,7 +3133,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(clean_env.view_of()))
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert !lia_live_load_failed()
         assert live_state_snapshot().node_count == 1u32
@@ -3144,7 +3144,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, Vec.new<u8>())
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert lia_live_load_failed()
     }
@@ -3173,7 +3173,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
             dim: 0i32, x: 0.5f64, y: 64.5f64, z: 0.5f64,
             stack: resource.stack_new(mod_item_resource_key(item_id, 555_555u32), 1i64),
         }]
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             let st_bad: LaserLiveState = LaserLiveState.new()
             st_bad.pending_drops.push(bad_drop[0u64])
             st_bad.dirty = true
@@ -3190,7 +3190,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
         std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
             s.save_blobs.insert(world_key, move bad_inline)
         })
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             let st_load: LaserLiveState = LaserLiveState.new()
             assert !lhk_load_world_v2(mut st_load)
             assert st_load.load_failed
@@ -3211,7 +3211,7 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
         empty_meta.view_of(),
         true,
     )
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let st_ref: LaserLiveState = LaserLiveState.new()
         st_ref.world.pending_refunds.push(LivePendingRefund {
             dim: 0i32, x: 0i32, y: 64i32, z: 0i32, side: mesh.FACE_UP,
@@ -3222,14 +3222,14 @@ test "lia_meta_ref_validation_shared_across_load_and_save_all_tools" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(world_key, move cloner_ref_env)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let st_load: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut st_load)
         assert st_load.load_failed
     }
 
     // 6. Resolved ITEM_CARD_CLONER and ITEM_LASER_WRENCH component IDs save and reload cleanly.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let st_ok: LaserLiveState = LaserLiveState.new()
         let cl_mid: u32 = lia_intern_filler_patch(mut st_ok.meta, 0x11u8, 16u64)
         let wr_mid: u32 = lia_intern_filler_patch(mut st_ok.meta, 0x22u8, 16u64)
@@ -3264,7 +3264,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
     // 1. Save a node, a pending configured card, and a filler patch through the v2 hook (no legacy key).
     let card_mid: u32 = component.META_ID_EMPTY
     let filler_mid: u32 = component.META_ID_EMPTY
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         match lhk_acquire_live_state() {
@@ -3320,7 +3320,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
     assert lia_read_sim_blob_len(sim, LASERIO_SAVE_KEY_META) == -1i64
 
     // 3. Reload through on_world_load and confirm the card and its component table survived.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -3430,7 +3430,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let v2_st: LaserLiveState = LaserLiveState.new()
         assert lhk_load_world_v2(mut v2_st)
         assert !v2_st.load_failed
@@ -3494,7 +3494,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
         assert !w_st.load_failed
     }
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_shutdown()
     }
 }
@@ -3575,7 +3575,7 @@ test "lia_chunk_hooks_read_event_context_and_gate_mailbox_fallback" {
     let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
     let h_wrench: u64 = mod_item_hash(ITEM_LASER_WRENCH)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -3587,34 +3587,34 @@ test "lia_chunk_hooks_read_event_context_and_gate_mailbox_fallback" {
     let mut_place: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, -20i32, 64i32, 52i32, graph.DIR_UP, 0u32, 0u64)
     mut_place.block_hash = h_adv
     marrow.sim_set_event_context(sim, mut_place)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     mut_place.dim = 0i32
     mut_place.x = 4i32
     mut_place.z = 4i32
     mut_place.block_hash = h_node
     marrow.sim_set_event_context(sim, mut_place)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     mut_place.dim = -1i32
     mut_place.x = 80i32
     mut_place.z = -50i32
     mut_place.block_hash = h_adv
     marrow.sim_set_event_context(sim, mut_place)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     // Pair ow_neg and ne_neg with the wrench to verify links survive chunk unload/reload.
     let ev_bind: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, -20i32, 64i32, 52i32, graph.DIR_UP, LIA_FLAG_SNEAKING, h_wrench)
     marrow.sim_set_event_context(sim, ev_bind)
-    provide { marrow.SimHostV2(sim) } { on_block_interact() }
+    provide { marrow.SimHost(sim) } { on_block_interact() }
     let ev_link: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, -1i32, 80i32, 64i32, -50i32, graph.DIR_UP, 0u32, h_wrench)
     marrow.sim_set_event_context(sim, ev_link)
-    provide { marrow.SimHostV2(sim) } { on_block_interact() }
+    provide { marrow.SimHost(sim) } { on_block_interact() }
 
     let nid_ow_neg: u32 = NODE_NONE
     let nid_ow_other: u32 = NODE_NONE
     let nid_ne_neg: u32 = NODE_NONE
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         nid_ow_neg = live_state_node_at(0i32, -20i32, 64i32, 52i32) ?? NODE_NONE
         nid_ow_other = live_state_node_at(0i32, 4i32, 64i32, 4i32) ?? NODE_NONE
         nid_ne_neg = live_state_node_at(-1i32, 80i32, 64i32, -50i32) ?? NODE_NONE
@@ -3632,7 +3632,7 @@ test "lia_chunk_hooks_read_event_context_and_gate_mailbox_fallback" {
 
     // Unload Overworld chunk (-2, 3) via live EventContext.
     marrow.sim_set_event_context(sim, lia_make_chunk_ev(LIA_HOOK_CHUNK_UNLOAD, 0i32, -2i32, 3i32))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let before_ev: u64 = live_state_snapshot().events_processed
         on_chunk_unload()
         assert live_state_snapshot().events_processed == before_ev + 1u64
@@ -3644,12 +3644,12 @@ test "lia_chunk_hooks_read_event_context_and_gate_mailbox_fallback" {
 
     // Unload same (cx, cz) in Nether and verify it does not wake/touch Overworld; then unload Nether (5, -4).
     marrow.sim_set_event_context(sim, lia_make_chunk_ev(LIA_HOOK_CHUNK_LOAD, -1i32, -2i32, 3i32))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_load()
         assert !live_state_is_node_loaded(nid_ow_neg)
     }
     marrow.sim_set_event_context(sim, lia_make_chunk_ev(LIA_HOOK_CHUNK_UNLOAD, -1i32, 5i32, -4i32))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_unload()
         assert !live_state_is_node_loaded(nid_ne_neg)
         assert live_state_is_node_loaded(nid_ow_other)
@@ -3658,9 +3658,9 @@ test "lia_chunk_hooks_read_event_context_and_gate_mailbox_fallback" {
 
     // Reload both via EventContext while queueing a mailbox load for ow_other.
     marrow.sim_set_event_context(sim, lia_make_chunk_ev(LIA_HOOK_CHUNK_LOAD, 0i32, -2i32, 3i32))
-    provide { marrow.SimHostV2(sim) } { on_chunk_load() }
+    provide { marrow.SimHost(sim) } { on_chunk_load() }
     marrow.sim_set_event_context(sim, lia_make_chunk_ev(LIA_HOOK_CHUNK_LOAD, -1i32, 5i32, -4i32))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_load()
         assert live_state_is_node_loaded(nid_ow_neg)
         assert live_state_is_node_loaded(nid_ne_neg)
@@ -3669,12 +3669,12 @@ test "lia_chunk_hooks_read_event_context_and_gate_mailbox_fallback" {
 
     // Clear EventContext (hook_id == 0): the earlier queued mailbox unload for ow_other now runs.
     marrow.sim_set_event_context(sim, marrow.event_context_empty())
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_unload()
         assert !live_state_is_node_loaded(nid_ow_other)
     }
     marrow.sim_push_packet(sim, ch_ld, 0u32, encode_chunk_event(LaserChunkEvent { dim: 0i32, cx: 0i32, cz: 0i32 }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_load()
         assert live_state_is_node_loaded(nid_ow_other)
         reset_live_state()
@@ -3692,7 +3692,7 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     let h_adv: u64 = mod_block_hash(BLK_LASER_CONNECTOR_ADV)
     let h_wrench: u64 = mod_item_hash(ITEM_LASER_WRENCH)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -3702,28 +3702,28 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_p.x = 2i32
     ev_p.block_hash = h_conn
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_p.x = 4i32
     ev_p.block_hash = h_adv
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } { on_block_break() }
+    provide { marrow.SimHost(sim) } { on_block_break() }
     ev_b.x = 2i32
     ev_b.block_hash = h_conn
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } { on_block_break() }
+    provide { marrow.SimHost(sim) } { on_block_break() }
     ev_b.x = 4i32
     ev_b.block_hash = h_adv
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_snapshot().node_count == 0u32
     }
@@ -3737,12 +3737,12 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     ev_p.x = 10i32
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_p.x = 12i32
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } {
         let .Some(nid_s) = live_state_node_at(0i32, 10i32, 64i32, 0i32) else { assert false; return }
         let c: CardConfig = CardConfig.new(CARD_ITEM)
         c.mode = MODE_EXTRACT
@@ -3759,7 +3759,7 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     ev_b.flags = 0u32
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } { on_block_break() }
+    provide { marrow.SimHost(sim) } { on_block_break() }
     assert lia_sum_sim_drops(sim, "laser_node") == 0i64
     assert lia_sum_sim_drops(sim, "card_item") == 1i64
     assert lia_sum_sim_drops(sim, "overclocker_node") == 4i64
@@ -3771,7 +3771,7 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
         player_id: pid, dim: 0i32, x: 12i32, y: 64i32, z: 0i32,
     }))
     marrow.sim_set_event_context(sim, marrow.event_context_empty())
-    provide { marrow.SimHostV2(sim) } { on_block_break() }
+    provide { marrow.SimHost(sim) } { on_block_break() }
     assert lia_sum_sim_drops(sim, "laser_node") == 0i64
     assert lia_sum_sim_drops(sim, "card_energy") == 1i64
 
@@ -3782,8 +3782,8 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     ev_p.x = 20i32
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } {
         let .Some(nid_c) = live_state_node_at(0i32, 20i32, 64i32, 0i32) else { assert false; return }
         let c1: CardConfig = CardConfig.new(CARD_FLUID)
         c1.mode = MODE_EXTRACT
@@ -3802,10 +3802,10 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     // Bind wrench and open node screen on (20, 64, 0).
     let ev_w: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 20i32, 64i32, 0i32, graph.DIR_UP, LIA_FLAG_SNEAKING, h_wrench)
     marrow.sim_set_event_context(sim, ev_w)
-    provide { marrow.SimHostV2(sim) } { on_block_interact() }
+    provide { marrow.SimHost(sim) } { on_block_interact() }
     let ev_open: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 20i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     marrow.sim_set_event_context(sim, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
     }
@@ -3816,7 +3816,7 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     ev_b.flags = 0u32
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 20i32, 64i32, 0i32).is_some()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
@@ -3828,7 +3828,7 @@ test "lia_block_break_dedups_self_block_and_guards_creative_and_meta_full" {
     marrow.sim_set_event_cancelled(sim, false)
     ev_b.flags = LHK_EV_FLAG_CREATIVE
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 20i32, 64i32, 0i32).is_none()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
@@ -3931,7 +3931,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     let world_key: u64 = save.world_save_schema_hash(MOD_ID)
     let dia_key: resource.ResourceKey = canonical_key_to_resource(canonical_item_key("minecraft", "diamond"), 0u32)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -3940,24 +3940,24 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 20i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_p.x = 22i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     // Link (20, 64, 0) <-> (22, 64, 0) with wrench.
     let ev_w: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 20i32, 64i32, 0i32, graph.DIR_UP, LIA_FLAG_SNEAKING, h_wrench)
     marrow.sim_set_event_context(sim, ev_w)
-    provide { marrow.SimHostV2(sim) } { on_block_interact() }
+    provide { marrow.SimHost(sim) } { on_block_interact() }
     ev_w.x = 22i32
     ev_w.flags = 0u32
     marrow.sim_set_event_context(sim, ev_w)
-    provide { marrow.SimHostV2(sim) } { on_block_interact() }
+    provide { marrow.SimHost(sim) } { on_block_interact() }
 
     // Install configured item card with embedded filter on DIR_DOWN (slot 0),
     // configured energy extract card on DIR_EAST (slot 0, registers a PortBus port),
     // and 3 node overclockers on DIR_UP.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -4003,10 +4003,10 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     ev_w.x = 20i32
     ev_w.flags = LIA_FLAG_SNEAKING
     marrow.sim_set_event_context(sim, ev_w)
-    provide { marrow.SimHostV2(sim) } { on_block_interact() }
+    provide { marrow.SimHost(sim) } { on_block_interact() }
     let ev_open: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 20i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     marrow.sim_set_event_context(sim, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -4017,7 +4017,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 20i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 20i32, 64i32, 0i32).is_some()
         assert live_state_snapshot().node_count == 2u32
@@ -4036,7 +4036,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     marrow.sim_set_event_cancelled(sim, false)
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 20i32, 64i32, 0i32).is_none()
         assert live_state_snapshot().node_count == 1u32
@@ -4058,7 +4058,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
 
     // 3. Save/reload preserves stashed unencoded drops without touching legacy LASERIO_SAVE_KEY_META,
     // and existing decode_laserio_envelope safely skips additive tag 16.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_save()
         assert !live_state_snapshot().dirty
     }
@@ -4067,7 +4067,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     let .Some(fwd_world) = decode_laserio_envelope(saved_blob.view_of()) else { assert false; return }
     assert LaserWorld.node_count(fwd_world) == 1u32
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -4098,7 +4098,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     assert d_item.dim == 0i32 && d_item.pos.x == 20.5f64 && d_item.pos.y == 64.5f64 && d_item.pos.z == 0.5f64
     let item_mid: u32 = resource_key_meta_id(d_item.stack.key)
     assert item_mid != component.META_ID_EMPTY
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -4130,7 +4130,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(drop_fault, |mut c: LiaFaultCfg| -> () {
         c.deny_drops = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_set_meta_table(component.ComponentInternTable.new_blood_range())
         lia_set_pending_drops(LHK_PENDING_DROPS_MAX)
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_server_tick() }
@@ -4151,7 +4151,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     assert d_energy.dim == 0i32 && d_energy.pos.x == 20.5f64 && d_energy.pos.y == 64.5f64 && d_energy.pos.z == 0.5f64
     let energy_mid: u32 = resource_key_meta_id(d_energy.stack.key)
     assert energy_mid != component.META_ID_EMPTY
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -4174,13 +4174,13 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
         assert lia_unencoded_queue_len() == 0u64
     }
     lia_clear_sim_drops(sim)
-    provide { marrow.SimHostV2(sim) } { on_server_tick() }
+    provide { marrow.SimHost(sim) } { on_server_tick() }
     assert lia_sim_drop_len(sim) == 0u64
 
     // 7. Committed + Creative with full MCP1 removes node without dropping, stashing, or cancelling.
     ev_p.x = 24i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(nid_cc) = live_state_node_at(0i32, 24i32, 64i32, 0i32) else { assert false; return }
         let cc: CardConfig = CardConfig.new(CARD_FLUID)
@@ -4193,7 +4193,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     ev_b.x = 24i32
     ev_b.flags = LHK_EV_FLAG_COMMITTED | LHK_EV_FLAG_CREATIVE
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 24i32, 64i32, 0i32).is_none()
         assert lia_unencoded_queue_len() == 0u64
@@ -4203,7 +4203,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
 
     // 8. Committed break with free MCP1 capacity drops immediately without stashing.
     marrow.sim_clear_interned_components(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_set_meta_table(component.ComponentInternTable.new_blood_range())
         let .Some(nid_ok) = live_state_node_at(0i32, 22i32, 64i32, 0i32) else { assert false; return }
         let cok: CardConfig = CardConfig.new(CARD_ITEM)
@@ -4214,7 +4214,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     ev_b.x = 22i32
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 22i32, 64i32, 0i32).is_none()
         assert lia_unencoded_queue_len() == 0u64
@@ -4246,7 +4246,7 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(world_key, move bad_env)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_load()
         assert lia_live_load_failed()
         reset_live_state()
@@ -4358,7 +4358,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     let c2: CardConfig = lia_make_tagged_item_card(202u32)
     let pre_mid: u32 = component.META_ID_EMPTY
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -4367,7 +4367,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(nid) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, c1)
@@ -4395,7 +4395,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 0i32, 64i32, 0i32).is_some()
         let (dl, ml, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
@@ -4409,7 +4409,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     marrow.sim_set_event_cancelled(sim, false)
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 0i32, 64i32, 0i32).is_none()
         let (dl, ml, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
@@ -4476,7 +4476,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     // 5. Committed break at 4,096 (headroom 0) defers cleanly and drains when drops open.
     ev_p.x = 2i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(nid2) = live_state_node_at(0i32, 2i32, 64i32, 0i32) else { assert false; return }
         assert live_state_set_card(nid2, graph.DIR_NORTH, 0u64, lia_make_tagged_item_card(303u32))
@@ -4485,7 +4485,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     ev_b.x = 2i32
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 2i32, 64i32, 0i32).is_none()
         let (dl, ml, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
@@ -4502,7 +4502,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     // 6. Cancellable break on empty node at 4,096 succeeds; exact-fit 3-stack cancellable break at 4,093 succeeds.
     ev_p.x = 4i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         lia_set_pending_drops(LHK_PENDING_DROPS_MAX)
     }
@@ -4510,7 +4510,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     ev_b.x = 4i32
     ev_b.flags = 0u32
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 4i32, 64i32, 0i32).is_none()
     }
@@ -4518,7 +4518,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
 
     ev_p.x = 6i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(nid3) = live_state_node_at(0i32, 6i32, 64i32, 0i32) else { assert false; return }
         assert live_state_set_card(nid3, graph.DIR_NORTH, 0u64, c1)
@@ -4529,7 +4529,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     ev_b.x = 6i32
     ev_b.flags = 0u32
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 6i32, 64i32, 0i32).is_none()
         let (dl, _, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
@@ -4542,7 +4542,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     // 7. Cancellable break with open node screen where closing returns a carried item filling slot 4,096.
     ev_p.x = 8i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(nid4) = live_state_node_at(0i32, 8i32, 64i32, 0i32) else { assert false; return }
         assert live_state_set_card(nid4, graph.DIR_NORTH, 0u64, c1)
@@ -4557,7 +4557,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     }
     let ev_open: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 8i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     marrow.sim_set_event_context(sim, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -4579,7 +4579,7 @@ test "lia_initial_break_pending_drops_headroom_no_loss_or_meta_leak" {
     ev_b.x = 8i32
     ev_b.flags = 0u32
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 8i32, 64i32, 0i32).is_some()
         let (dl, _, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
@@ -4608,7 +4608,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     assert lhk_overflow_bank_key(0u64, 0u64) != world_key
     assert lhk_overflow_bank_key(1u64, 0u64) != world_key
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -4636,7 +4636,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
         let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, bx, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
         ev_p.block_hash = h_node
         marrow.sim_set_event_context(sim, ev_p)
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             on_block_place()
             let .Some(nid) = live_state_node_at(0i32, bx, 64i32, 0i32) else { assert false; return }
             assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, lia_make_tagged_item_card(4096u32 + ei))
@@ -4645,7 +4645,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
         let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, bx, 64i32, 0i32, graph.DIR_UP, LHK_EV_FLAG_COMMITTED, 0u64)
         ev_b.block_hash = h_node
         marrow.sim_set_event_context(sim, ev_b)
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             on_block_break()
             assert live_state_node_at(0i32, bx, 64i32, 0i32).is_none()
         }
@@ -4654,7 +4654,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     }
 
     let expected_total: u64 = LHK_PENDING_UNENCODED_DROPS_MAX + extra_n.to_u64()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let (act, sh, tail, _): (u64, u64, u64, u64) = lia_overflow_stats()
         assert act == LHK_PENDING_UNENCODED_DROPS_MAX
         assert sh == 1u64
@@ -4664,7 +4664,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     assert lia_read_sim_blob_len(sim, stage0_key) > 0i64
 
     // 2. Save commits overflow shards into bank 1 (gen 1) and clears bank 2 staging shard.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_save()
         assert !live_state_snapshot().dirty
         let (act, sh, tail, gen): (u64, u64, u64, u64) = lia_overflow_stats()
@@ -4684,7 +4684,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         let _: Option<Vec<u8>> = s.save_blobs.remove(bank1_s0)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let probe: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut probe)
         assert probe.load_failed
@@ -4694,7 +4694,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(bank1_s0, move bad_s0)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let probe: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut probe)
         assert probe.load_failed
@@ -4705,7 +4705,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
 
     // 4. Reload, free MCP1, and drain all 4,357 batches in exact FIFO order.
     lia_clear_sim_drops(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -4737,7 +4737,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
             resource_key_meta_id(s.dropped_items[expected_total - 1u64].stack.key),
         )
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -4760,7 +4760,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     }
 
     // 5. Staging fault retains excess batch in overflow_tail without discarding, and reservation cap blocks new nodes.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -4783,10 +4783,10 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     let ev_pa: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 10i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_pa.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_pa)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_pa.x = 12i32
     marrow.sim_set_event_context(sim, ev_pa)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
         let .Some(na) = live_state_node_at(0i32, 10i32, 64i32, 0i32) else { assert false; return }
         let .Some(nb) = live_state_node_at(0i32, 12i32, 64i32, 0i32) else { assert false; return }
@@ -4837,7 +4837,7 @@ test "lia_deferred_overflow_preserves_batches_past_4096_and_reserves_capacity" {
     let ev_ba: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 10i32, 64i32, 0i32, graph.DIR_UP, LHK_EV_FLAG_COMMITTED, 0u64)
     ev_ba.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_ba)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultySave(sim, save_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 10i32, 64i32, 0i32).is_none()
         let (act, sh, tail, _): (u64, u64, u64, u64) = lia_overflow_stats()
@@ -4866,7 +4866,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     let dia_key: resource.ResourceKey = canonical_key_to_resource(canonical_item_key("minecraft", "diamond"), 0u32)
 
     // 1. 3,000 nodes x 54 item cards sharing 1 basic filter saves, shuts down, and reloads cleanly.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -4911,7 +4911,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     let big_blob: Vec<u8> = lia_copy_sim_blob(sim, world_key)
     assert decode_laserio_envelope(big_blob.view_of()).is_some()
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         on_world_load()
         assert !lia_live_load_failed()
@@ -4940,7 +4940,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
         match lhk_acquire_live_state() {
@@ -4987,7 +4987,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
         c.reject_key = world_key
         c.reject_active = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultySave(sim, save_fault) } { on_shutdown() }
         assert live_state_snapshot().present
         assert live_state_snapshot().dirty
@@ -5006,7 +5006,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
         c.reject_key = bank0_s0_key
         c.reject_active = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultySave(sim, save_fault) } { on_world_save() }
         assert live_state_snapshot().dirty
     }
@@ -5016,7 +5016,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     std.sync.Shared.with_mutex<LiaSaveFaultCfg, ()>(save_fault, |mut c: LiaSaveFaultCfg| -> () {
         c.reject_active = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_shutdown()
         assert !live_state_snapshot().present
     }
@@ -5024,7 +5024,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     assert lia_read_sim_blob_len(sim, gen1_s0_key) == 0i64
 
     lia_clear_sim_drops(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         on_world_load()
         assert !lia_live_load_failed()
@@ -5040,7 +5040,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
         match lhk_acquire_live_state() {
@@ -5065,7 +5065,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
         match lhk_acquire_live_state() {
@@ -5197,7 +5197,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
         s.save_blobs.clear()
         s.save_blobs.insert(world_key, lia_copy_vec_u8(shard_blob.view_of()))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let probe: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut probe)
         assert probe.load_failed
@@ -5226,7 +5226,7 @@ test "lia_deferred_save_dedups_filters_3000x54_spills_shards_and_preserves_on_sh
         s.save_blobs.insert(world_key, move dang_env)
         s.save_blobs.insert(lhk_overflow_shard_key(1u64, 0u64), move dang_shard)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let probe: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut probe)
         assert probe.load_failed
@@ -5258,19 +5258,19 @@ priv layer LiaMultiFaultSave(
         if deny {
             return false
         }
-        provide { marrow.SimHostV2(s) } { marrow.Save.save_blob(key, data) }
+        provide { marrow.SimHost(s) } { marrow.Save.save_blob(key, data) }
     }
     fn load_blob(key: u64, mut out: [u8]) -> i64 {
-        provide { marrow.SimHostV2(s) } { marrow.Save.load_blob(key, mut out) }
+        provide { marrow.SimHost(s) } { marrow.Save.load_blob(key, mut out) }
     }
     fn mark_dirty() {
-        provide { marrow.SimHostV2(s) } { marrow.Save.mark_dirty() }
+        provide { marrow.SimHost(s) } { marrow.Save.mark_dirty() }
     }
     fn cfg_get(key: str, fallback: str) -> str {
-        provide { marrow.SimHostV2(s) } { marrow.Save.cfg_get(key, fallback) }
+        provide { marrow.SimHost(s) } { marrow.Save.cfg_get(key, fallback) }
     }
     fn cfg_set(key: str, val: str) {
-        provide { marrow.SimHostV2(s) } { marrow.Save.cfg_set(key, val) }
+        provide { marrow.SimHost(s) } { marrow.Save.cfg_set(key, val) }
     }
 }
 
@@ -5330,7 +5330,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     let h_card: u64 = mod_item_hash(ITEM_CARD_ITEM)
     let world_key: u64 = save.world_save_schema_hash(MOD_ID)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_fill_player_inv(pid, 0u16, 36u16)
@@ -5340,11 +5340,11 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     let ev_open: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_INTERACT, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     marrow.sim_set_event_context(sim, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -5371,7 +5371,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 0i32, 64i32, 0i32).is_some()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
@@ -5394,16 +5394,16 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
 
     // Escape close is also cancellable and must keep the screen open with the stack intact.
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, true)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_client_tick() }
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
     }
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, false)
-    provide { marrow.SimHostV2(sim) } { on_client_tick() }
+    provide { marrow.SimHost(sim) } { on_client_tick() }
 
     // 2. Committed break with configured card on cursor preserves remainder durably (and no dupe on host cursor).
     let cursor_card_mid: u32 = component.META_ID_EMPTY
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let .Some(nid) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, lia_make_tagged_item_card(501u32))
         match lhk_acquire_live_state() {
@@ -5434,7 +5434,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     marrow.sim_set_event_cancelled(sim, false)
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_node_at(0i32, 0i32, 64i32, 0i32).is_none()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
@@ -5461,7 +5461,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(drop_fault, |mut c: LiaFaultCfg| -> () {
         c.deny_drops = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         on_world_load()
         assert !lia_live_load_failed()
@@ -5493,7 +5493,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     std.sync.Shared.with_mutex<LiaFaultCfg, ()>(drop_fault, |mut c: LiaFaultCfg| -> () {
         c.deny_drops = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_fill_player_inv(pid, 0u16, 36u16)
         assert marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
             key: mod_item_resource_key(ITEM_OVERCLOCKER_NODE, 0u32), amount: 60i64, aux_val: 0u64,
@@ -5501,10 +5501,10 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     }
     ev_p.x = 2i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_open.x = 2i32
     marrow.sim_set_event_context(sim, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -5525,7 +5525,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     ev_b.x = 2i32
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert marrow.WorldRead.player_slot_get(pid, 0u16).amount == 64i64
         match lhk_acquire_live_state() {
@@ -5544,10 +5544,10 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     }
     ev_p.x = 4i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_open.x = 4i32
     marrow.sim_set_event_context(sim, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -5567,7 +5567,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
     ev_b.x = 4i32
     ev_b.flags = LHK_EV_FLAG_COMMITTED
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, drop_fault) } { on_block_break() }
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
     }
@@ -5593,7 +5593,7 @@ test "lia_close_screen_preserves_cursor_stack_when_drop_ring_full" {
         s.save_blobs.clear()
         s.save_blobs.insert(world_key, move bad_env)
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let probe: LaserLiveState = LaserLiveState.new()
         assert !lhk_load_world_v2(mut probe)
         assert probe.load_failed
@@ -5607,7 +5607,7 @@ test "lia_primary_save_shrinks_inline_to_fit_bmod_blob_limit" {
     let world_key: u64 = save.world_save_schema_hash(MOD_ID)
 
     // 1. Seed 1 committed overflow shard (seq 99) and measure base + 12 unique-filter inline batches.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -5630,7 +5630,7 @@ test "lia_primary_save_shrinks_inline_to_fit_bmod_blob_limit" {
     assert min_primary_len > 0u64
 
     let full_primary_len: u64 = 0u64
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -5675,7 +5675,7 @@ test "lia_primary_save_shrinks_inline_to_fit_bmod_blob_limit" {
 
     // Reload and drain: spilled inline prefix must precede the older seq 99 shard (exact FIFO).
     lia_clear_sim_drops(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -5695,7 +5695,7 @@ test "lia_primary_save_shrinks_inline_to_fit_bmod_blob_limit" {
         }
         out
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -5716,7 +5716,7 @@ test "lia_primary_save_shrinks_inline_to_fit_bmod_blob_limit" {
     // 2. Fast path (no existing shards) also spills when base + inline exceeds primary cap;
     //    base-alone exceeding primary cap fails cleanly without overwriting disk.
     let before_fail_blob: Vec<u8> = lia_copy_sim_blob(sim, world_key)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -5794,7 +5794,7 @@ test "lia_reservation_enforces_writable_shards_and_repacks_fifo" {
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
     let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -5802,13 +5802,13 @@ test "lia_reservation_enforces_writable_shards_and_repacks_fifo" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_p.x = 2i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
     // 1. 1,024 non-repackable full shards (spill_batch = 1) + 4,095 active batches: must reject new node.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let .Some(na) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -5906,7 +5906,7 @@ test "lia_reservation_enforces_writable_shards_and_repacks_fifo" {
         })
         si += 1u64
     }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let .Some(na) = live_state_node_at(0i32, 0i32, 64i32, 0i32) else { assert false; return }
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -5930,7 +5930,7 @@ test "lia_reservation_enforces_writable_shards_and_repacks_fifo" {
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, LHK_EV_FLAG_COMMITTED, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_break()
         assert live_state_node_at(0i32, 0i32, 64i32, 0i32).is_none()
         let (_, sh_pre, tail_pre, _): (u64, u64, u64, u64) = lia_overflow_stats()
@@ -5941,7 +5941,7 @@ test "lia_reservation_enforces_writable_shards_and_repacks_fifo" {
         assert sh_post == 5u64 && tail_post == 0u64 && gen_post == 2u64
     }
     lia_clear_sim_drops(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -5959,7 +5959,7 @@ test "lia_reservation_enforces_writable_shards_and_repacks_fifo" {
             resource_key_meta_id(s.dropped_items[1024u64].stack.key),
         )
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -5993,7 +5993,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
     let stage_s7: u64 = lhk_overflow_bank_key(LHK_OVERFLOW_STAGE_BANK, 7u64)
 
     // 1. Commit gen 1 with 2 shards in bank 1.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -6024,7 +6024,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
         c.reject_clear_key = bank0_s0
         c.reject_clear_active = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -6051,7 +6051,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
         c.reject_write_active = false
         c.reject_clear_active = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_server_tick()
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -6071,7 +6071,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
         c.reject_clear_key = bank1_s1
         c.reject_clear_active = true
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaMultiFaultSave(sim, mfault) } { on_world_save() }
         assert !live_state_snapshot().dirty
         let (_, _, _, gen2): (u64, u64, u64, u64) = lia_overflow_stats()
@@ -6091,7 +6091,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
     std.sync.Shared.with_mutex<LiaMultiSaveFaultCfg, ()>(mfault, |mut c: LiaMultiSaveFaultCfg| -> () {
         c.reject_clear_active = false
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_server_tick()
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
@@ -6110,7 +6110,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
     let bank1_s5: u64 = lhk_overflow_bank_key(1u64, 5u64)
     let bank0_s4: u64 = lhk_overflow_bank_key(0u64, 4u64)
     // First drain to 0 shards and save cleanly so reload can commit a 0-shard world and sweep bank1_s1 past hole bank1_s0.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_set_meta_table(component.ComponentInternTable.new_blood_range())
         on_server_tick()
         assert lia_total_unencoded_len() == 0u64
@@ -6125,7 +6125,7 @@ test "lia_failed_bank_clears_retry_and_reload_scans_past_holes" {
         s.save_blobs.insert(bank0_s4, Vec.filled<u8>(12u64, 0xDDu8))
         s.save_blobs.insert(stage_s7, Vec.filled<u8>(24u64, 0xBBu8))
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         on_world_load()
@@ -6147,7 +6147,7 @@ test "lia_blocked_card_encode_halts_tail_and_shard_promotion" {
 
     // 1. Active window has default D followed by configured A, overflow_tail has default B.
     //    With MCP1 full, D emits, A blocks, and B is NOT promoted ahead of A.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -6170,7 +6170,7 @@ test "lia_blocked_card_encode_halts_tail_and_shard_promotion" {
     assert lia_sim_drop_len(sim) == 1u64
 
     // Zero-progress second tick still must not promote overflow_tail.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_server_tick()
         let (act2, _, tail2, _): (u64, u64, u64, u64) = lia_overflow_stats()
         assert act2 == 2u64 && tail2 == 1u64
@@ -6178,7 +6178,7 @@ test "lia_blocked_card_encode_halts_tail_and_shard_promotion" {
     assert lia_sim_drop_len(sim) == 1u64
 
     // Restoring MCP1 emits A (configured), then the two defaults in exact FIFO order.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         lia_set_meta_table(component.ComponentInternTable.new_blood_range())
         on_server_tick()
         assert lia_total_unencoded_len() == 0u64
@@ -6193,7 +6193,7 @@ test "lia_blocked_card_encode_halts_tail_and_shard_promotion" {
 
     // 2. Active window blocked on configured A must also prevent promoting a shard containing default B.
     lia_clear_sim_drops(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         lia_set_meta_table(component.ComponentInternTable.with_limits(0u64, 0u64))
@@ -6267,7 +6267,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 4.0f64, y: 64.0f64, z: 4.0f64 })
     let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -6276,12 +6276,12 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 4i32, 64i32, 6i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
     ev_p.x = 8i32
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } { on_block_place() }
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let .Some(nid) = live_state_node_at(0i32, 4i32, 64i32, 6i32) else { assert false; return }
         let c: CardConfig = CardConfig.new(CARD_ITEM)
         c.mode = MODE_EXTRACT
@@ -6295,7 +6295,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
     let ev_b_plain: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 8i32, 64i32, 6i32, graph.DIR_UP, 0u32, 0u64)
     ev_b_plain.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b_plain)
-    provide { marrow.SimHostV2(sim) } { on_block_break() }
+    provide { marrow.SimHost(sim) } { on_block_break() }
     assert !marrow.sim_vanilla_drops_suppressed(sim)
     assert lia_sim_drop_len(sim) == 0u64
 
@@ -6310,7 +6310,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 4i32, 64i32, 6i32, graph.DIR_UP, 0u32, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } {
             on_block_break()
             on_server_tick()
@@ -6330,7 +6330,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
         cfg.deny_drops = true
         cfg.intern_events.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_server_tick() }
         let (plen, _, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
         assert plen == 1u64
@@ -6344,7 +6344,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
         cfg.deny_drops = false
         cfg.intern_events.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LiaFaultyWorldWrite(sim, fault) } { on_server_tick() }
         let (plen, _, _, _): (u64, u64, bool, u64) = lia_live_drop_and_meta_stats()
         assert plen == 0u64
@@ -6360,7 +6360,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
 
     // 4. Held card write-back via lhk_write_item_meta_to_slot refuses to call set_player_slot when
     // component_intern is denied, and mirrors before set_player_slot once allowed.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
             key: mod_item_resource_key(ITEM_CARD_ITEM, component.META_ID_EMPTY),
             amount: 1i64,
@@ -6371,7 +6371,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
         cfg.deny_intern = true
         cfg.intern_events.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -6390,7 +6390,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
         cfg.deny_intern = false
         cfg.intern_events.clear()
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -6420,7 +6420,7 @@ test "lia_blood_range_component_intern_retry_and_no_vanilla_drop_suppression" {
     let host_patch: component.ComponentPatch = component.ComponentPatch.new()
     component.ComponentPatch.set_key(mut host_patch, component.KEY_DAMAGE, component.encode_i32_payload(4i32).view_of())
     let .Some(host_raw) = component.encode_patch_checked(host_patch) else { assert false; return }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -6485,7 +6485,7 @@ test "lia_custom_data_wrap_disjoint_range_and_legacy_remap" {
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 64.0f64, z: 2.0f64 })
     let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -6495,8 +6495,8 @@ test "lia_custom_data_wrap_disjoint_range_and_legacy_remap" {
     let ev_p: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_PLACE, pid, 0i32, 2i32, 64i32, 4i32, graph.DIR_UP, 0u32, 0u64)
     ev_p.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_p)
-    provide { marrow.SimHostV2(sim) } { on_block_place() }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } { on_block_place() }
+    provide { marrow.SimHost(sim) } {
         let .Some(nid) = live_state_node_at(0i32, 2i32, 64i32, 4i32) else { assert false; return }
         let c: CardConfig = CardConfig.new(CARD_ITEM)
         c.mode = MODE_INSERT
@@ -6506,7 +6506,7 @@ test "lia_custom_data_wrap_disjoint_range_and_legacy_remap" {
     let ev_b: marrow.EventContext = lia_make_ev(LIA_HOOK_BLOCK_BREAK, pid, 0i32, 2i32, 64i32, 4i32, graph.DIR_UP, 0u32, 0u64)
     ev_b.block_hash = h_node
     marrow.sim_set_event_context(sim, ev_b)
-    provide { marrow.SimHostV2(sim) } { on_block_break() }
+    provide { marrow.SimHost(sim) } { on_block_break() }
     let .Some(d_card) = lia_find_sim_drop_first(sim, "card_item") else { assert false; return }
     let card_mid: u32 = resource_key_meta_id(d_card.stack.key)
     assert card_mid >= 0xA000_0000u32 && card_mid <= 0xA0FF_FFFFu32
@@ -6579,7 +6579,7 @@ test "lia_custom_data_wrap_disjoint_range_and_legacy_remap" {
     component.ComponentPatch.set_key(mut p_for, component.KEY_DAMAGE, component.encode_i32_payload(9i32).view_of())
     let .Some(raw_for) = component.encode_patch_checked(p_for) else { assert false; return }
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -6696,7 +6696,7 @@ test "lia_cardclear_unwraps_wrapped_card_and_rejects_corrupt" {
     defer marrow.sim_close(move sim)
     let mrcp: Vec<u8> = build_laserio_recipe_mrcp_tagged()
     marrow.sim_set_clot_section(sim, content.SECT_RECIPE_GRAPH.to_u8(), move mrcp)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -6746,7 +6746,7 @@ test "lia_cardclear_unwraps_wrapped_card_and_rejects_corrupt" {
     let jvm_wrapped_id: u32 = 55u32
     let bad_id: u32 = 56u32
     let fluid_id: u32 = 57u32
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -6835,7 +6835,7 @@ test "lia_cardclear_unwraps_wrapped_card_and_rejects_corrupt" {
 test "lia_migration_rewrites_embedded_filter_keys_and_wraps_allocator" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -6918,7 +6918,7 @@ test "lia_migration_rewrites_embedded_filter_keys_and_wraps_allocator" {
     component.ComponentPatch.set_key(mut pf2, component.KEY_DAMAGE, component.encode_i32_payload(32i32).view_of())
     let .Some(for2_raw) = component.encode_patch_checked(pf2) else { assert false; return }
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -7105,7 +7105,7 @@ test "lia_shared_wrapper_cardclear_siblings_atomicity_and_nbt_canon" {
     defer marrow.sim_close(move sim)
     let mrcp: Vec<u8> = build_laserio_recipe_mrcp_tagged()
     marrow.sim_set_clot_section(sim, content.SECT_RECIPE_GRAPH.to_u8(), move mrcp)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -7215,7 +7215,7 @@ test "lia_shared_wrapper_cardclear_siblings_atomicity_and_nbt_canon" {
     let id_def_mix: u32 = 74u32
     let id_def_plain: u32 = 75u32
     let id_direct_mix: u32 = 76u32
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         match lhk_acquire_live_state() {
             .Ready { handle, persisted, state } => {
                 let st: LaserLiveState = move state
@@ -7473,7 +7473,7 @@ test "items returned to a nearly full player top up a stack and drop exactly the
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
     let returned: resource.ResourceKey = resource.key_new(.Item, 901u32, 0u32)
     let other: marrow.StackHandle = marrow.StackHandle { key: resource.key_new(.Item, 900u32, 0u32), amount: 64i64, aux_val: 0u64 }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let slot: u16 = 0u16
         while slot < 36u16 {
             assert marrow.WorldWrite.set_player_slot(pid, slot, other)
@@ -7508,7 +7508,7 @@ test "an overflow save shard swapped for another valid shard is refused" {
     theirs.push(lia_make_single_card_batch(2.5f64, 1u32, .None))
     let .Some(our_chunk) = lhk_encode_unencoded_chunk(ours.view_of(), 0u64, 1u64, 4096u64) else { assert false; return }
     let .Some(their_chunk) = lhk_encode_unencoded_chunk(theirs.view_of(), 0u64, 1u64, 4096u64) else { assert false; return }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         provide { LhkSaveBlobStore() } {
             let .Some(our_shard) = lhk_write_single_overflow_shard(our_chunk, 1u64, 0u64, 65_536u64, 0u64) else { assert false; return }
             let .Some((loaded, _, _)) = lhk_decode_overflow_shard_batches(our_shard, 1u64, true) else { assert false; return }

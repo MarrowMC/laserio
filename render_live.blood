@@ -1,6 +1,6 @@
 namespace laserio
 
-// Live 3D GPU world renderer for LaserIO built over `marrow.GpuV2`,
+// Live 3D GPU world renderer for LaserIO built over `marrow.Gpu`,
 // `mesh.Vertex32Builder`, and the existing `shapes.blood`, `pack_builder.blood`,
 // and `beams.blood` geometry helpers (`caps: []`, zero steady-state heap
 // allocations on mesh cache hit).
@@ -8,7 +8,7 @@ namespace laserio
 // All private items use the `lrl_` / `LRL_` prefix to avoid collisions across
 // `namespace laserio`.
 
-/// Total number of lazy-registered `GpuV2` mesh slots tracked by `LioRenderCache`.
+/// Total number of lazy-registered `Gpu` mesh slots tracked by `LioRenderCache`.
 pub const LIO_MESH_SLOT_COUNT: u64 = 29u64
 
 /// Mesh slot index for the `laser_node` 24-strut stepped open-cage frame (`0`, from the 25-box cage).
@@ -44,10 +44,10 @@ pub const LIO_BEAM_DEFAULT_RED_RGBA: u32 = 0xFF20_2054u32
 /// Default LaserIO cyan beam color used for active non-zero channels when beam RGB is default (`0x20E0FF54`).
 pub const LIO_BEAM_ACTIVE_CYAN_RGBA: u32 = 0x20E0_FF54u32
 
-/// `GpuV2.particles_draw` blend mode selector for alpha-blended particles (`0`).
+/// `Gpu.particles_draw` blend mode selector for alpha-blended particles (`0`).
 pub const LIO_PARTICLE_BLEND_ALPHA: u8 = 0u8
 
-/// `GpuV2.particles_draw` blend mode selector for additive glowing particles (`1`).
+/// `Gpu.particles_draw` blend mode selector for additive glowing particles (`1`).
 pub const LIO_PARTICLE_BLEND_ADDITIVE: u8 = 1u8
 
 /// Duration in seconds that animated transfer pulse beams/particles remain active after a transfer.
@@ -108,28 +108,28 @@ priv const LRL_TINT_OP_ACTIVE: u32 = 0x20E0_FFFFu32
 priv const LRL_TINT_NODE_CORE_IDLE: u32 = 0xFF38_38FFu32
 priv const LRL_TINT_NODE_CORE_ACTIVE: u32 = 0x40F0_FFFFu32
 
-/// Lazy-registered `GpuV2` mesh handle cache and pre-allocated staging buffers for
+/// Lazy-registered `Gpu` mesh handle cache and pre-allocated staging buffers for
 /// zero-allocation steady-state `lio_submit_world_render` frames.
 pub struct LioRenderCache {
-    /// Lazy-registered `GpuV2` mesh ID for the `laser_node` 24-strut stepped open-cage frame (`0` if unset/unavailable).
+    /// Lazy-registered `Gpu` mesh ID for the `laser_node` 24-strut stepped open-cage frame (`0` if unset/unavailable).
     pub node_frame: u32,
-    /// Lazy-registered `GpuV2` mesh ID for the centered pulsing `laser_node` core cube.
+    /// Lazy-registered `Gpu` mesh ID for the centered pulsing `laser_node` core cube.
     pub node_core: u32,
-    /// Lazy-registered `GpuV2` mesh IDs for per-face `laser_node` active IO indicator plates (`DOWN..EAST`).
+    /// Lazy-registered `Gpu` mesh IDs for per-face `laser_node` active IO indicator plates (`DOWN..EAST`).
     pub node_plate: [u32; 6],
-    /// Lazy-registered `GpuV2` mesh IDs for rotated `laser_connector` bodies (`DOWN..EAST`).
+    /// Lazy-registered `Gpu` mesh IDs for rotated `laser_connector` bodies (`DOWN..EAST`).
     pub connector_body: [u32; 6],
-    /// Lazy-registered `GpuV2` mesh ID for the centered glowing `laser_connector` focal crystal.
+    /// Lazy-registered `Gpu` mesh ID for the centered glowing `laser_connector` focal crystal.
     pub connector_crystal: u32,
-    /// Lazy-registered `GpuV2` mesh IDs for rotated `laser_connector_advanced` obsidian housings (`DOWN..EAST`).
+    /// Lazy-registered `Gpu` mesh IDs for rotated `laser_connector_advanced` obsidian housings (`DOWN..EAST`).
     pub connector_adv_body: [u32; 6],
-    /// Lazy-registered `GpuV2` mesh IDs for rotated `laser_connector_advanced` gold trim collars (`DOWN..EAST`).
+    /// Lazy-registered `Gpu` mesh IDs for rotated `laser_connector_advanced` gold trim collars (`DOWN..EAST`).
     pub connector_adv_trim: [u32; 6],
-    /// Lazy-registered `GpuV2` mesh ID for the centered `laser_connector_advanced` ender crystal.
+    /// Lazy-registered `Gpu` mesh ID for the centered `laser_connector_advanced` ender crystal.
     pub connector_adv_crystal: u32,
-    /// Lazy-registered `GpuV2` mesh ID for the centered pulsing cross-dimension crystal halo.
+    /// Lazy-registered `Gpu` mesh ID for the centered pulsing cross-dimension crystal halo.
     pub connector_adv_halo: u32,
-    /// Bitmask of mesh slots (`0..28`) already attempted via `GpuV2.mesh_upload_v32`.
+    /// Bitmask of mesh slots (`0..28`) already attempted via `Gpu.mesh_upload_v32`.
     pub mesh_tried_mask: u64,
     priv inst_slab: Vec<marrow.MeshInstance>,
     priv inst_counts: [u16; 29],
@@ -171,25 +171,25 @@ pub struct LioRenderStats {
     pub adv_connectors_drawn: u32,
     /// Per-face active IO indicator plates queued on visible `laser_node` blocks.
     pub face_plates_drawn: u32,
-    /// Total `marrow.MeshInstance` records submitted via `GpuV2.mesh_draw_instanced`.
+    /// Total `marrow.MeshInstance` records submitted via `Gpu.mesh_draw_instanced`.
     pub mesh_instances_submitted: u32,
-    /// Number of `GpuV2.mesh_draw_instanced` calls issued.
+    /// Number of `Gpu.mesh_draw_instanced` calls issued.
     pub mesh_draw_calls: u32,
-    /// Number of new non-zero `GpuV2` mesh handles lazily registered during this call.
+    /// Number of new non-zero `Gpu` mesh handles lazily registered during this call.
     pub meshes_registered_now: u32,
-    /// Number of mesh instances skipped because their registered `GpuV2` handle was `0`.
+    /// Number of mesh instances skipped because their registered `Gpu` handle was `0`.
     pub meshes_skipped_zero_handle: u32,
     /// Visible dual-core same-dimension links (plus paired `laser_connector_advanced` stubs) emitted.
     pub beam_links_drawn: u32,
-    /// Total `marrow.BeamSegment` records submitted via `GpuV2.beam_draw`.
+    /// Total `marrow.BeamSegment` records submitted via `Gpu.beam_draw`.
     pub beam_segments_submitted: u32,
     /// Animated additive transfer pulse sub-beam segments emitted along active links.
     pub pulse_beams_drawn: u32,
-    /// Total packed 32-byte particle records accepted by `GpuV2.particles_draw`.
+    /// Total packed 32-byte particle records accepted by `Gpu.particles_draw`.
     pub particles_submitted: u32,
     /// Cross-dimension `laser_connector_advanced` shimmer rings emitted.
     pub shimmer_rings_drawn: u32,
-    /// Total wireframe segments submitted via `GpuV2.line_draw`.
+    /// Total wireframe segments submitted via `Gpu.line_draw`.
     pub line_segments_submitted: u32,
     /// `true` when a selection wireframe was submitted for `held_wrench_src`.
     pub wrench_highlight_drawn: bool,
@@ -291,7 +291,7 @@ pub fn LioRenderCache.new() -> LioRenderCache {
     }
 }
 
-/// Clears all cached `GpuV2` mesh IDs and retry bits (for GL context reload or hot reload)
+/// Clears all cached `Gpu` mesh IDs and retry bits (for GL context reload or hot reload)
 /// while retaining all pre-allocated staging buffers.
 pub fn LioRenderCache.invalidate(mut cache: LioRenderCache) {
     cache.node_frame = 0u32
@@ -324,9 +324,9 @@ pub fn LioRenderCache.invalidate(mut cache: LioRenderCache) {
     lrl_reset_frame_cursors(mut cache)
 }
 
-/// Unregisters all unique non-zero `GpuV2` mesh handles held by `cache` and clears every slot
+/// Unregisters all unique non-zero `Gpu` mesh handles held by `cache` and clears every slot
 /// and retry bit back to `0` while retaining all pre-allocated staging buffers.
-pub fn LioRenderCache.release_gpu_handles(mut cache: LioRenderCache) needs { marrow.GpuV2 } {
+pub fn LioRenderCache.release_gpu_handles(mut cache: LioRenderCache) needs { marrow.Gpu } {
     let s: u64 = 0u64
     while s < LIO_MESH_SLOT_COUNT {
         let mid: u32 = LioRenderCache.slot_mesh_id(cache, s)
@@ -341,19 +341,19 @@ pub fn LioRenderCache.release_gpu_handles(mut cache: LioRenderCache) needs { mar
                 p += 1u64
             }
             if !dup {
-                let _: bool = marrow.GpuV2.mesh_unregister(mid)
+                let _: bool = marrow.Gpu.mesh_unregister(mid)
             }
         }
         s += 1u64
     }
     if cache.atlas_tex_id != 0u32 {
-        let _: bool = marrow.GpuV2.texture_delete(cache.atlas_tex_id)
+        let _: bool = marrow.Gpu.tex_destroy(cache.atlas_tex_id)
         cache.atlas_tex_id = 0u32
     }
     LioRenderCache.invalidate(mut cache)
 }
 
-/// Returns the cached `GpuV2` mesh ID stored in `slot` (`0..28`), or `0` if unset or out of range.
+/// Returns the cached `Gpu` mesh ID stored in `slot` (`0..28`), or `0` if unset or out of range.
 pub fn LioRenderCache.slot_mesh_id(cache: LioRenderCache, slot: u64) -> u32 {
     if slot == LIO_MESH_SLOT_NODE_FRAME {
         cache.node_frame
@@ -400,7 +400,7 @@ priv fn lrl_set_slot_mesh_id(mut cache: LioRenderCache, slot: u64, id: u32) {
     }
 }
 
-/// Returns the number of mesh slots in `cache` currently holding a non-zero `GpuV2` handle.
+/// Returns the number of mesh slots in `cache` currently holding a non-zero `Gpu` handle.
 pub fn LioRenderCache.registered_count(cache: LioRenderCache) -> u32 {
     let n: u32 = 0u32
     let s: u64 = 0u64
@@ -466,7 +466,7 @@ pub fn lio_mesh_asset_path(slot: u64) -> str {
     }
 }
 
-/// Returns the deterministic non-zero `xxh64` asset hash passed to `marrow.GpuV2.mesh_upload_v32`
+/// Returns the deterministic non-zero `xxh64` asset hash passed to `marrow.Gpu.mesh_upload_v32`
 /// for `slot` (`0..28`), or `0` when `slot` is out of range.
 pub fn lio_mesh_asset_hash(slot: u64) -> u64 {
     if slot >= LIO_MESH_SLOT_COUNT {
@@ -790,7 +790,7 @@ priv fn lrl_slot_upload_flags(slot: u64) -> u32 {
     }
 }
 
-priv fn lrl_ensure_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRenderStats) -> u32 needs { marrow.GpuV2 } {
+priv fn lrl_ensure_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRenderStats) -> u32 needs { marrow.Gpu } {
     if slot >= LIO_MESH_SLOT_COUNT {
         return 0u32
     }
@@ -811,7 +811,7 @@ priv fn lrl_ensure_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRend
     if b.verts.len() == 0u64 || b.indices.len() == 0u64 {
         return 0u32
     }
-    let id: u32 = marrow.GpuV2.mesh_upload_v32(
+    let id: u32 = marrow.Gpu.mesh_upload_v32(
         h,
         b.verts.view_of(),
         b.indices.view_of(),
@@ -819,7 +819,7 @@ priv fn lrl_ensure_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRend
     )
     if id != 0u32 {
         if cache.atlas_tex_id != 0u32 && lrl_slot_has_uv(cache, slot) {
-            let _: bool = marrow.GpuV2.mesh_set_texture(id, cache.atlas_tex_id)
+            let _: bool = marrow.Gpu.mesh_set_texture(id, cache.atlas_tex_id)
         }
         lrl_set_slot_mesh_id(mut cache, slot, id)
         stats.meshes_registered_now += 1u32
@@ -827,7 +827,7 @@ priv fn lrl_ensure_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRend
     id
 }
 
-priv fn lrl_flush_inst_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_flush_inst_slot(mut cache: LioRenderCache, slot: u64, mut stats: LioRenderStats) needs { marrow.Gpu } {
     let cnt: u64 = cache.inst_counts[slot].to_u64()
     if cnt == 0u64 {
         return
@@ -835,7 +835,7 @@ priv fn lrl_flush_inst_slot(mut cache: LioRenderCache, slot: u64, mut stats: Lio
     let mid: u32 = LioRenderCache.slot_mesh_id(cache, slot)
     if mid != 0u32 {
         let base: u64 = slot * LRL_INST_CHUNK_CAP
-        marrow.GpuV2.mesh_draw_instanced(mid, cache.inst_slab[base..base + cnt])
+        marrow.Gpu.mesh_draw_instanced(mid, cache.inst_slab[base..base + cnt])
         stats.mesh_instances_submitted += cnt.to_u32()
         stats.mesh_draw_calls += 1u32
     } else {
@@ -849,7 +849,7 @@ priv fn lrl_push_inst(
     slot: u64,
     inst: marrow.MeshInstance,
     mut stats: LioRenderStats,
-) -> bool needs { marrow.GpuV2 } {
+) -> bool needs { marrow.Gpu } {
     if !std.f32.is_finite(inst.rel_pos_sx[0])
         || !std.f32.is_finite(inst.rel_pos_sx[1])
         || !std.f32.is_finite(inst.rel_pos_sx[2])
@@ -880,7 +880,7 @@ priv fn lrl_push_inst(
     true
 }
 
-priv fn lrl_flush_all_insts(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_flush_all_insts(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
     let s: u64 = 0u64
     while s < LIO_MESH_SLOT_COUNT {
         if cache.inst_counts[s] > 0u16 {
@@ -890,27 +890,27 @@ priv fn lrl_flush_all_insts(mut cache: LioRenderCache, mut stats: LioRenderStats
     }
 }
 
-priv fn lrl_flush_beam_halos(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_flush_beam_halos(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
     let cnt: u64 = cache.beam_halo_count.to_u64()
     if cnt == 0u64 {
         return
     }
-    marrow.GpuV2.beam_draw(cache.beam_halo_buf[0u64..cnt], false)
+    marrow.Gpu.beam_draw(cache.beam_halo_buf[0u64..cnt], false)
     stats.beam_segments_submitted += cnt.to_u32()
     cache.beam_halo_count = 0u16
 }
 
-priv fn lrl_flush_beam_cores(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_flush_beam_cores(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
     let cnt: u64 = cache.beam_core_count.to_u64()
     if cnt == 0u64 {
         return
     }
-    marrow.GpuV2.beam_draw(cache.beam_core_buf[0u64..cnt], true)
+    marrow.Gpu.beam_draw(cache.beam_core_buf[0u64..cnt], true)
     stats.beam_segments_submitted += cnt.to_u32()
     cache.beam_core_count = 0u16
 }
 
-priv fn lrl_push_beam_halo(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_push_beam_halo(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut stats: LioRenderStats) needs { marrow.Gpu } {
     if cache.beam_halo_count.to_u64() >= LRL_BEAM_CHUNK_CAP {
         lrl_flush_beam_halos(mut cache, mut stats)
     }
@@ -919,7 +919,7 @@ priv fn lrl_push_beam_halo(mut cache: LioRenderCache, seg: marrow.BeamSegment, m
     cache.beam_halo_count = (idx + 1u64).to_u16()
 }
 
-priv fn lrl_push_beam_core(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_push_beam_core(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut stats: LioRenderStats) needs { marrow.Gpu } {
     if cache.beam_core_count.to_u64() >= LRL_BEAM_CHUNK_CAP {
         lrl_flush_beam_cores(mut cache, mut stats)
     }
@@ -928,17 +928,17 @@ priv fn lrl_push_beam_core(mut cache: LioRenderCache, seg: marrow.BeamSegment, m
     cache.beam_core_count = (idx + 1u64).to_u16()
 }
 
-priv fn lrl_flush_lines(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_flush_lines(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
     let cnt: u64 = cache.line_count.to_u64()
     if cnt == 0u64 {
         return
     }
-    marrow.GpuV2.line_draw(cache.line_buf[0u64..cnt], false)
+    marrow.Gpu.line_draw(cache.line_buf[0u64..cnt], false)
     stats.line_segments_submitted += cnt.to_u32()
     cache.line_count = 0u16
 }
 
-priv fn lrl_push_line(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_push_line(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut stats: LioRenderStats) needs { marrow.Gpu } {
     if cache.line_count.to_u64() >= LRL_LINE_CHUNK_CAP {
         lrl_flush_lines(mut cache, mut stats)
     }
@@ -947,13 +947,13 @@ priv fn lrl_push_line(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut st
     cache.line_count = (idx + 1u64).to_u16()
 }
 
-priv fn lrl_flush_particles(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.GpuV2 } {
+priv fn lrl_flush_particles(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
     let cnt: u64 = cache.particle_count.to_u64()
     if cnt == 0u64 {
         return
     }
     let end: u64 = cnt * gpu.PARTICLE_INSTANCE_BYTES
-    if marrow.GpuV2.particles_draw(LIO_PARTICLE_BLEND_ADDITIVE, cache.particle_buf[0u64..end]) {
+    if marrow.Gpu.particles_draw(LIO_PARTICLE_BLEND_ADDITIVE, cache.particle_buf[0u64..end]) {
         stats.particles_submitted += cnt.to_u32()
     }
     cache.particle_count = 0u16
@@ -969,7 +969,7 @@ priv fn lrl_push_particle(
     rgba: u32,
     emissive: u8,
     mut stats: LioRenderStats,
-) needs { marrow.GpuV2 } {
+) needs { marrow.Gpu } {
     if !std.f32.is_finite(rx) || !std.f32.is_finite(ry) || !std.f32.is_finite(rz)
         || !std.f32.is_finite(size) || !std.f32.is_finite(rot)
     {
@@ -1206,7 +1206,7 @@ priv fn lrl_push_dual_beam_bytes(
     buf: [u8; 96],
     written: u32,
     mut stats: LioRenderStats,
-) -> bool needs { marrow.GpuV2 } {
+) -> bool needs { marrow.Gpu } {
     if written < BEAM_SEGMENTS_PER_DUAL {
         return false
     }
@@ -1548,7 +1548,7 @@ priv fn lrl_read_asset_bounded(path: str, max_bytes: u64) -> LrlAssetRead needs 
     LrlAssetRead.Found(move buf)
 }
 
-priv fn lrl_try_upload_atlas_png(path: str, max_bytes: u64) -> u32 needs { marrow.Assets, marrow.GpuV2 } {
+priv fn lrl_try_upload_atlas_png(path: str, max_bytes: u64) -> u32 needs { marrow.Assets, marrow.Gpu } {
     match lrl_read_asset_bounded(path, max_bytes) {
         .Found(png_bytes) => {
             let dec_opt: Option<image.RgbaImage> = try {
@@ -1569,7 +1569,7 @@ priv fn lrl_try_upload_atlas_png(path: str, max_bytes: u64) -> u32 needs { marro
                     {
                         0u32
                     } else {
-                        marrow.GpuV2.texture_upload_rgba8(w, h, img.pixels.view_of(), marrow.TEX_FLAG_NEAREST)
+                        marrow.Gpu.texture_upload_rgba8(w, h, img.pixels.view_of(), marrow.TEX_FLAG_NEAREST)
                     }
                 }
                 .None => 0u32,
@@ -1593,10 +1593,10 @@ priv fn lrl_probe_asset_len(path: str) -> i64 needs { marrow.Assets } {
 /// `LIO_MOD_ATLAS_MANIFEST_PATH` before `LIO_ATLAS_MANIFEST_PATH`, rejecting foreign shared
 /// manifests lacking `assets/laserio/` sprites), caches resolved normalized `u16` sprite UV
 /// rectangles for nodes and connectors, and uploads/binds page 0's PNG backing texture via
-/// `marrow.GpuV2` once per reload. Warm calls perform zero heap allocations.
+/// `marrow.Gpu` once per reload. Warm calls perform zero heap allocations.
 ///
 /// Returns `true` when resolved UV rectangles or the bound atlas texture changed.
-pub fn lio_sync_render_atlas_from_assets(mut cache: LioRenderCache) -> bool needs { marrow.Assets, marrow.GpuV2 } {
+pub fn lio_sync_render_atlas_from_assets(mut cache: LioRenderCache) -> bool needs { marrow.Assets, marrow.Gpu } {
     let changed: bool = false
     let resp_cap: u64 = marrow.BMOD_MAX_RESP_BYTES - 12u64
     let mf_max: u64 = if LRL_MAX_ATLAS_MANIFEST_BYTES < resp_cap { LRL_MAX_ATLAS_MANIFEST_BYTES } else { resp_cap }
@@ -1694,14 +1694,14 @@ pub fn lio_sync_render_atlas_from_assets(mut cache: LioRenderCache) -> bool need
         }
         if tid != 0u32 {
             if cache.atlas_tex_id != 0u32 && cache.atlas_tex_id != tid {
-                let _: bool = marrow.GpuV2.texture_delete(cache.atlas_tex_id)
+                let _: bool = marrow.Gpu.tex_destroy(cache.atlas_tex_id)
             }
             cache.atlas_tex_id = tid
             let s: u64 = 0u64
             while s < LIO_MESH_SLOT_COUNT {
                 let mid: u32 = LioRenderCache.slot_mesh_id(cache, s)
                 if mid != 0u32 && lrl_slot_has_uv(cache, s) {
-                    let _: bool = marrow.GpuV2.mesh_set_texture(mid, tid)
+                    let _: bool = marrow.Gpu.mesh_set_texture(mid, tid)
                 }
                 s += 1u64
             }
@@ -1717,11 +1717,11 @@ pub fn lio_sync_render_atlas_from_assets(mut cache: LioRenderCache) -> bool need
 
 /// Submits all visible LaserIO 3D block meshes, dual-core laser beams, animated transfer
 /// pulse beams/particles, cross-dimension `laser_connector_advanced` shimmer rings, and
-/// optional `LaserWrench` selection wireframe for `dim` via `marrow.GpuV2`.
+/// optional `LaserWrench` selection wireframe for `dim` via `marrow.Gpu`.
 ///
 /// Distance culling compares squared block-center distance against `max_dist * max_dist`
 /// in `f64` for large-coordinate precision. Mesh handles are lazily registered into `cache`
-/// on first demand; `0` handles returned by `GpuV2.mesh_upload_v32` are skipped safely.
+/// on first demand; `0` handles returned by `Gpu.mesh_upload_v32` are skipped safely.
 /// Steady-state frames on a warm cache perform zero heap allocations.
 pub fn lio_submit_world_render(
     mut cache: LioRenderCache,
@@ -1733,7 +1733,7 @@ pub fn lio_submit_world_render(
     cam_z: f32,
     max_dist: f32,
     held_wrench_src: Option<world_pool.DimPos>,
-) -> LioRenderStats needs { marrow.GpuV2 } {
+) -> LioRenderStats needs { marrow.Gpu } {
     let stats: LioRenderStats = LioRenderStats.zero()
     if !std.f32.is_finite(cam_x)
         || !std.f32.is_finite(cam_y)

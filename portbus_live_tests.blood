@@ -1,6 +1,6 @@
 namespace laserio
 
-// End-to-end `marrow.SimHostV2` tests for canonical cross-mod `PortBus` wiring
+// End-to-end `marrow.SimHost` tests for canonical cross-mod `PortBus` wiring
 // in `LaserWorldV2` (Item, Fluid, Energy, and Chemical), cross-dimension
 // `AdvancedLaserConnector` routing, exact `meta_id` and 64-bit `resource_hash`
 // preservation, vanilla `storage_transfer` fallback, and `WorldRead.player_pos`
@@ -43,7 +43,7 @@ priv fn pblt_place_block(
     })
     marrow.sim_push_packet(sim, marrow.channel_hash(LASER_EV_CHANNEL_BLOCK_PLACE), pid, ev)
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_place()
     }
 }
@@ -87,7 +87,7 @@ priv fn pblt_link_wrench(
     marrow.sim_push_packet(sim, ch_item, pid, ev_a)
     marrow.sim_push_packet(sim, ch_item, pid, ev_b)
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
     }
 }
@@ -113,7 +113,7 @@ test "portbus_live_all_four_domains_and_meta_id_conservation" {
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 65.0f64, z: 4.0f64 })
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -142,7 +142,7 @@ test "portbus_live_all_four_domains_and_meta_id_conservation" {
 
     // Slot 9 producer registers Item/Fluid via WorldWrite and extract-only Energy/Chemical via register_full.
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_PRODUCER)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.port_register(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, marrow.PORT_DOMAIN_ITEM, marrow.PORT_ACCESS_BOTH, 64i64)
         assert marrow.WorldWrite.port_insert(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, marrow.PORT_DOMAIN_ITEM, h_iron, meta_item, 40i64, false) == 40i64
         assert marrow.WorldWrite.port_register(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, marrow.PORT_DOMAIN_FLUID, marrow.PORT_ACCESS_BOTH, 100_000i64)
@@ -153,7 +153,7 @@ test "portbus_live_all_four_domains_and_meta_id_conservation" {
 
     // Slot 10 consumer registers insert-only endpoints (energy intentionally capped at 10,000 FE).
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_CONSUMER)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.port_register(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_ITEM, marrow.PORT_ACCESS_INSERT, 64i64)
         assert marrow.WorldWrite.port_register(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_FLUID, marrow.PORT_ACCESS_INSERT, 100_000i64)
         assert marrow.WorldWrite.port_register(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_ENERGY, marrow.PORT_ACCESS_INSERT, 10_000i64)
@@ -162,7 +162,7 @@ test "portbus_live_all_four_domains_and_meta_id_conservation" {
 
     // Slot 8 LaserIO cannot hijack slot 9's endpoint; installs all 4 card kinds and steps server ticks.
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert !marrow.WorldWrite.port_register(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, marrow.PORT_DOMAIN_ITEM, marrow.PORT_ACCESS_NONE, 1i64)
         let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
@@ -213,11 +213,11 @@ test "portbus_live_all_four_domains_and_meta_id_conservation" {
 
     // Verify meta_id mismatch blocks stacking without dupes or voids.
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_PRODUCER)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.port_insert(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, marrow.PORT_DOMAIN_ITEM, h_iron, 99u32, 12i64, false) == 12i64
     }
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_server_tick()
         reset_live_state()
     }
@@ -235,7 +235,7 @@ test "portbus_live_cross_dim_advanced_connector_unsided_and_sneaky" {
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 65.0f64, z: 2.0f64 })
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -269,7 +269,7 @@ test "portbus_live_cross_dim_advanced_connector_unsided_and_sneaky" {
     assert marrow.sim_port_register_full(sim, k_dst_acid, PBLT_SLOT_CONSUMER, marrow.PORT_ACCESS_INSERT, 0u64, 0u32, 0i64, 64_000i64, 0u32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(-1i32, 10_001i32, 70i32, -10_000i32) ?? NODE_NONE
         assert na != NODE_NONE && nb != NODE_NONE
@@ -331,7 +331,7 @@ test "portbus_live_vanilla_fallback_mixed_and_boundary_safety" {
     assert marrow.sim_port_register_full(sim, k_pb_locked, PBLT_SLOT_CONSUMER, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 64i64, marrow.PORT_FLAG_LOCKED)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         let _ = marrow.WorldWrite.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_iron, 12i64, false)
@@ -343,7 +343,7 @@ test "portbus_live_vanilla_fallback_mixed_and_boundary_safety" {
     pblt_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 4i32, 64i32, 0i32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
         assert na != NODE_NONE && nb != NODE_NONE
@@ -406,7 +406,7 @@ test "portbus_live_render_tracks_player_pos_and_dim_when_camera_absent" {
     let _ = marrow.sim_add_player(sim, pid, 1i32, marrow.Vec3d { x: 2002.0f64, y: 81.5f64, z: -1497.0f64 })
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -419,7 +419,7 @@ test "portbus_live_render_tracks_player_pos_and_dim_when_camera_absent" {
     // Without LASERIO_SAVE_KEY_CAMERA, on_world_render_instanced tracks WorldRead.player_pos / player_dim.
     pblt_set_player_pose(sim, 1i32, 2002.0f64, 81.5f64, -1497.0f64)
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_render_instanced()
         let (cd, cx, cy, cz, _pt) = live_state_camera()
         assert cd == 1i32 && cx == 2002.0f64 && cy == 81.5f64 && cz == -1497.0f64
@@ -440,7 +440,7 @@ test "portbus_live_render_tracks_player_pos_and_dim_when_camera_absent" {
     // Moving player to Nether (-1) updates active camera dim and culls the End nodes.
     marrow.sim_advance_frame(sim)
     pblt_set_player_pose(sim, -1i32, -5000.0f64, 64.0f64, 5000.0f64)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_render_instanced()
         let (cd, cx, cy, cz, _pt) = live_state_camera()
         assert cd == -1i32 && cx == -5000.0f64 && cy == 64.0f64 && cz == 5000.0f64
@@ -449,7 +449,7 @@ test "portbus_live_render_tracks_player_pos_and_dim_when_camera_absent" {
 
     // Explicit LASERIO_SAVE_KEY_CAMERA overrides player_pos / player_dim when present.
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         live_state_set_camera(1i32, 2000.0f64, 80.5f64, -1498.0f64, 0.25f32, 0u8)
         on_world_render_instanced()
         let (cd, cx, cy, cz, cpt) = live_state_camera()
@@ -479,7 +479,7 @@ test "portbus_live_shadowing_unsided_alias_and_hash_conventions" {
     assert marrow.sim_port_register_full(sim, k_shadow_item, PBLT_SLOT_PRODUCER, marrow.PORT_ACCESS_BOTH, 0u64, 0u32, 0i64, 64i64, 0u32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         let _ = marrow.WorldWrite.storage_transfer(0i32, 20i32, 64i32, 0i32, mesh.FACE_EAST, rk_iron, 16i64, false)
@@ -513,7 +513,7 @@ test "portbus_live_shadowing_unsided_alias_and_hash_conventions" {
     pblt_link_wrench(sim, pid, 0i32, 1i32, 64i32, 0i32, 0i32, 3i32, 64i32, 0i32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let na: u32 = live_state_node_at(0i32, 1i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(0i32, 3i32, 64i32, 0i32) ?? NODE_NONE
         assert na != NODE_NONE && nb != NODE_NONE
@@ -575,7 +575,7 @@ test "portbus_live_vanilla_to_empty_port_emits_full_key_and_merges_enderio" {
     assert marrow.sim_port_register_full(sim, k_dst, PBLT_SLOT_CONSUMER, marrow.PORT_ACCESS_INSERT, 0u64, 0u32, 0i64, 64i64, 0u32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         let _ = marrow.WorldWrite.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_sword, 7i64, false)
@@ -586,7 +586,7 @@ test "portbus_live_vanilla_to_empty_port_emits_full_key_and_merges_enderio" {
     pblt_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 4i32, 64i32, 0i32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
         assert na != NODE_NONE && nb != NODE_NONE
@@ -602,7 +602,7 @@ test "portbus_live_vanilla_to_empty_port_emits_full_key_and_merges_enderio" {
 
     // Subsequent direct Ender IO push with full K + meta merges cleanly; legacy base hash or distinct meta is rejected.
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_PRODUCER)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.WorldWrite.port_insert(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_ITEM, rk_sword_base, meta_ench, 2i64, false) == 0i64
         assert marrow.WorldWrite.port_insert(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_ITEM, rk_sword_other.bits, meta_ench + 1u32, 2i64, false) == 0i64
         assert marrow.WorldWrite.port_insert(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_ITEM, rk_sword.bits, meta_ench, 5i64, false) == 5i64
@@ -647,16 +647,16 @@ priv layer PbltRawChestRead(
     s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
     rc: std.sync.Shared<std.sync.Mutex<PbltRawChestState>>,
 ): marrow.WorldRead {
-    fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32 { provide { marrow.SimHostV2(s) } { marrow.WorldRead.get_block(dim, x, y, z) } }
-    fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldRead.is_loaded(dim, cx, cz) } }
-    fn raycast(dim: i32, origin: marrow.Vec3d, dir: marrow.Vec3d, max_dist: f32) -> Option<marrow.BlockHit> { provide { marrow.SimHostV2(s) } { marrow.WorldRead.raycast(dim, origin, dir, max_dist) } }
-    fn light_at(dim: i32, x: i32, y: i32, z: i32) -> (u8, u8) { provide { marrow.SimHostV2(s) } { marrow.WorldRead.light_at(dim, x, y, z) } }
-    fn sees_sky(dim: i32, x: i32, y: i32, z: i32) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldRead.sees_sky(dim, x, y, z) } }
-    fn biome_at(dim: i32, x: i32, y: i32, z: i32) -> u32 { provide { marrow.SimHostV2(s) } { marrow.WorldRead.biome_at(dim, x, y, z) } }
-    fn redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8 { provide { marrow.SimHostV2(s) } { marrow.WorldRead.redstone_get(dim, x, y, z) } }
-    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { provide { marrow.SimHostV2(s) } { marrow.WorldRead.entity_query_box(dim, min_p, max_p, mut out) } }
-    fn player_list(mut out: [u32]) -> u32 { provide { marrow.SimHostV2(s) } { marrow.WorldRead.player_list(mut out) } }
-    fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle { provide { marrow.SimHostV2(s) } { marrow.WorldRead.player_slot_get(player_id, slot) } }
+    fn get_block(dim: i32, x: i32, y: i32, z: i32) -> u32 { provide { marrow.SimHost(s) } { marrow.WorldRead.get_block(dim, x, y, z) } }
+    fn is_loaded(dim: i32, cx: i32, cz: i32) -> bool { provide { marrow.SimHost(s) } { marrow.WorldRead.is_loaded(dim, cx, cz) } }
+    fn raycast(dim: i32, origin: marrow.Vec3d, dir: marrow.Vec3d, max_dist: f32) -> Option<marrow.BlockHit> { provide { marrow.SimHost(s) } { marrow.WorldRead.raycast(dim, origin, dir, max_dist) } }
+    fn light_at(dim: i32, x: i32, y: i32, z: i32) -> (u8, u8) { provide { marrow.SimHost(s) } { marrow.WorldRead.light_at(dim, x, y, z) } }
+    fn sees_sky(dim: i32, x: i32, y: i32, z: i32) -> bool { provide { marrow.SimHost(s) } { marrow.WorldRead.sees_sky(dim, x, y, z) } }
+    fn biome_at(dim: i32, x: i32, y: i32, z: i32) -> u32 { provide { marrow.SimHost(s) } { marrow.WorldRead.biome_at(dim, x, y, z) } }
+    fn redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8 { provide { marrow.SimHost(s) } { marrow.WorldRead.redstone_get(dim, x, y, z) } }
+    fn entity_query_box(dim: i32, min_p: marrow.Vec3d, max_p: marrow.Vec3d, mut out: [ai.EntityId]) -> u32 { provide { marrow.SimHost(s) } { marrow.WorldRead.entity_query_box(dim, min_p, max_p, mut out) } }
+    fn player_list(mut out: [u32]) -> u32 { provide { marrow.SimHost(s) } { marrow.WorldRead.player_list(mut out) } }
+    fn player_slot_get(player_id: u32, slot: u16) -> marrow.StackHandle { provide { marrow.SimHost(s) } { marrow.WorldRead.player_slot_get(player_id, slot) } }
     fn port_slot_get(dim: i32, x: i32, y: i32, z: i32, face: u8, slot: u16) -> marrow.StackHandle {
         let su: u64 = slot.to_u64()
         let hit: Option<marrow.StackHandle> = std.sync.Shared.with_mutex<PbltRawChestState, Option<marrow.StackHandle>>(rc, |mut st: PbltRawChestState| -> Option<marrow.StackHandle> {
@@ -678,26 +678,26 @@ priv layer PbltRawChestRead(
         })
         match hit {
             .Some(sh) => sh,
-            .None => provide { marrow.SimHostV2(s) } { marrow.WorldRead.port_slot_get(dim, x, y, z, face, slot) },
+            .None => provide { marrow.SimHost(s) } { marrow.WorldRead.port_slot_get(dim, x, y, z, face, slot) },
         }
     }
-    fn player_pos() -> marrow.Vec3d { provide { marrow.SimHostV2(s) } { marrow.WorldRead.player_pos() } }
-    fn player_dim() -> i32 { provide { marrow.SimHostV2(s) } { marrow.WorldRead.player_dim() } }
-    fn port_query_neighbor(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> marrow.PortView { provide { marrow.SimHostV2(s) } { marrow.WorldRead.port_query_neighbor(dim, x, y, z, face, domain) } }
+    fn player_pos() -> marrow.Vec3d { provide { marrow.SimHost(s) } { marrow.WorldRead.player_pos(marrow.LOCAL_PLAYER_ID) } }
+    fn player_dim() -> i32 { provide { marrow.SimHost(s) } { marrow.WorldRead.player_dim(marrow.LOCAL_PLAYER_ID) } }
+    fn port_query_neighbor(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> marrow.PortView { provide { marrow.SimHost(s) } { marrow.WorldRead.port_query_neighbor(dim, x, y, z, face, domain) } }
 }
 
 priv layer PbltRawChestWrite(
     s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
     rc: std.sync.Shared<std.sync.Mutex<PbltRawChestState>>,
 ): marrow.WorldWrite {
-    fn set_block(dim: i32, x: i32, y: i32, z: i32, state_id: u32) { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.set_block(dim, x, y, z, state_id) } }
-    fn fill_box(dim: i32, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, state_id: u32) { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.fill_box(dim, x0, y0, z0, x1, y1, z1, state_id) } }
-    fn spawn_entity(def_id: u32, dim: i32, pos: marrow.Vec3d, half_w: f32, height: f32, max_hp: f32) -> ai.EntityId { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.spawn_entity(def_id, dim, pos, half_w, height, max_hp) } }
-    fn apply_damage(target: ai.EntityId, damage_type: u64, amount: f32, attacker: ai.EntityId) -> marrow.DamageEvent { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.apply_damage(target, damage_type, amount, attacker) } }
-    fn play_sound(sound_hash: u64, voice_id: u64, dim: i32, pos: marrow.Vec3d, volume: f32, pitch: f32, flags: u16) { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.play_sound(sound_hash, voice_id, dim, pos, volume, pitch, flags) } }
-    fn set_player_slot(player_id: u32, slot: u16, stack: marrow.StackHandle) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.set_player_slot(player_id, slot, stack) } }
-    fn set_carried(player_id: u32, stack: marrow.StackHandle) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.set_carried(player_id, stack) } }
-    fn drop_item(dim: i32, pos: marrow.Vec3d, stack: resource.ResourceStack) -> ai.EntityId { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.drop_item(dim, pos, stack) } }
+    fn set_block(dim: i32, x: i32, y: i32, z: i32, state_id: u32) { provide { marrow.SimHost(s) } { marrow.WorldWrite.set_block(dim, x, y, z, state_id) } }
+    fn fill_box(dim: i32, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, state_id: u32) { provide { marrow.SimHost(s) } { marrow.WorldWrite.fill_box(dim, x0, y0, z0, x1, y1, z1, state_id) } }
+    fn spawn_entity(def_id: u32, dim: i32, pos: marrow.Vec3d, half_w: f32, height: f32, max_hp: f32) -> ai.EntityId { provide { marrow.SimHost(s) } { marrow.WorldWrite.spawn_entity(def_id, dim, pos, half_w, height, max_hp) } }
+    fn apply_damage(target: ai.EntityId, damage_type: u64, amount: f32, attacker: ai.EntityId) -> marrow.DamageEvent { provide { marrow.SimHost(s) } { marrow.WorldWrite.apply_damage(target, damage_type, amount, attacker) } }
+    fn play_sound(sound_hash: u64, voice_id: u64, dim: i32, pos: marrow.Vec3d, volume: f32, pitch: f32, flags: u16) { provide { marrow.SimHost(s) } { marrow.WorldWrite.play_sound(sound_hash, voice_id, dim, pos, volume, pitch, flags) } }
+    fn set_player_slot(player_id: u32, slot: u16, stack: marrow.StackHandle) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.set_player_slot(player_id, slot, stack) } }
+    fn set_carried(player_id: u32, stack: marrow.StackHandle) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.set_carried(player_id, stack) } }
+    fn drop_item(dim: i32, pos: marrow.Vec3d, stack: resource.ResourceStack) -> ai.EntityId { provide { marrow.SimHost(s) } { marrow.WorldWrite.drop_item(dim, pos, stack) } }
     fn storage_transfer(dim: i32, x: i32, y: i32, z: i32, face: u8, key: resource.ResourceKey, signed_delta: i64, simulate: bool) -> marrow.TransferResult {
         let hit: Option<marrow.TransferResult> = std.sync.Shared.with_mutex<PbltRawChestState, Option<marrow.TransferResult>>(rc, |mut st: PbltRawChestState| -> Option<marrow.TransferResult> {
             if dim != 0i32 || y != 64i32 || z != 0i32 || (x != st.src_x && x != st.dst_x) {
@@ -752,19 +752,19 @@ priv layer PbltRawChestWrite(
         })
         match hit {
             .Some(tr) => tr,
-            .None => provide { marrow.SimHostV2(s) } { marrow.WorldWrite.storage_transfer(dim, x, y, z, face, key, signed_delta, simulate) },
+            .None => provide { marrow.SimHost(s) } { marrow.WorldWrite.storage_transfer(dim, x, y, z, face, key, signed_delta, simulate) },
         }
     }
-    fn mark_section_dirty(dim: i32, sx: i32, sy: i32, sz: i32) { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.mark_section_dirty(dim, sx, sy, sz) } }
-    fn open_screen(player_id: u32, screen_id: u16, dim: i32, x: i32, y: i32, z: i32) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.open_screen(player_id, screen_id, dim, x, y, z) } }
-    fn port_register(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, access: u8, capacity: i64) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_register(dim, x, y, z, face, domain, access, capacity) } }
-    fn port_unregister(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_unregister(dim, x, y, z, face, domain) } }
-    fn port_insert(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64, simulate: bool) -> i64 { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_insert(dim, x, y, z, face, domain, resource_hash, meta_id, amount, simulate) } }
-    fn port_extract(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64, simulate: bool) -> i64 { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_extract(dim, x, y, z, face, domain, resource_hash, meta_id, max_amount, simulate) } }
-    fn port_transfer(src_dim: i32, sx: i32, sy: i32, sz: i32, sface: u8, dst_dim: i32, dx: i32, dy: i32, dz: i32, dface: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64) -> i64 { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_transfer(src_dim, sx, sy, sz, sface, dst_dim, dx, dy, dz, dface, domain, resource_hash, meta_id, max_amount) } }
-    fn player_effect(player_entity_id: u64, effect_hash: u64, duration_ticks: i32, amplifier: u8, ambient: bool, show_particles: bool) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.player_effect(player_entity_id, effect_hash, duration_ticks, amplifier, ambient, show_particles) } }
-    fn port_sync_state(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64) -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.port_sync_state(dim, x, y, z, face, domain, resource_hash, meta_id, amount) } }
-    fn close_screen() -> bool { provide { marrow.SimHostV2(s) } { marrow.WorldWrite.close_screen() } }
+    fn mark_section_dirty(dim: i32, sx: i32, sy: i32, sz: i32) { provide { marrow.SimHost(s) } { marrow.WorldWrite.mark_section_dirty(dim, sx, sy, sz) } }
+    fn open_screen(player_id: u32, screen_id: u16, dim: i32, x: i32, y: i32, z: i32) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.open_screen(player_id, screen_id, dim, x, y, z) } }
+    fn port_register(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, access: u8, capacity: i64) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.port_register(dim, x, y, z, face, domain, access, capacity) } }
+    fn port_unregister(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.port_unregister(dim, x, y, z, face, domain) } }
+    fn port_insert(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64, simulate: bool) -> i64 { provide { marrow.SimHost(s) } { marrow.WorldWrite.port_insert(dim, x, y, z, face, domain, resource_hash, meta_id, amount, simulate) } }
+    fn port_extract(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64, simulate: bool) -> i64 { provide { marrow.SimHost(s) } { marrow.WorldWrite.port_extract(dim, x, y, z, face, domain, resource_hash, meta_id, max_amount, simulate) } }
+    fn port_transfer(src_dim: i32, sx: i32, sy: i32, sz: i32, sface: u8, dst_dim: i32, dx: i32, dy: i32, dz: i32, dface: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64) -> i64 { provide { marrow.SimHost(s) } { marrow.WorldWrite.port_transfer(src_dim, sx, sy, sz, sface, dst_dim, dx, dy, dz, dface, domain, resource_hash, meta_id, max_amount) } }
+    fn player_effect(player_entity_id: u64, effect_hash: u64, duration_ticks: i32, amplifier: u8, ambient: bool, show_particles: bool) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.player_effect(player_entity_id, effect_hash, duration_ticks, amplifier, ambient, show_particles) } }
+    fn port_sync_state(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64) -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.port_sync_state(dim, x, y, z, face, domain, resource_hash, meta_id, amount) } }
+    fn close_screen() -> bool { provide { marrow.SimHost(s) } { marrow.WorldWrite.close_screen(marrow.LOCAL_PLAYER_ID) } }
 }
 
 test "portbus_live_raw_xxh64_vanilla_chest_filter_basic_and_rs2_interface" {
@@ -798,7 +798,7 @@ test "portbus_live_raw_xxh64_vanilla_chest_filter_basic_and_rs2_interface" {
     assert marrow.sim_port_register_full(sim, k_rs_iface, PBLT_SLOT_CONSUMER, marrow.PORT_ACCESS_INSERT, 0u64, 0u32, 0i64, 64i64, 0u32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -807,7 +807,7 @@ test "portbus_live_raw_xxh64_vanilla_chest_filter_basic_and_rs2_interface" {
     pblt_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 4i32, 64i32, 0i32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
         assert na != NODE_NONE && nb != NODE_NONE
@@ -884,7 +884,7 @@ test "portbus_live_energy_empty_sink_stock_limit_and_sensor" {
     assert marrow.sim_port_register_full(sim, k_dst_filt, PBLT_SLOT_CONSUMER, marrow.PORT_ACCESS_INSERT, h_fe_raw, 0u32, 0i64, 8_000i64, marrow.PORT_FLAG_FILTERED)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -893,7 +893,7 @@ test "portbus_live_energy_empty_sink_stock_limit_and_sensor" {
     pblt_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 4i32, 64i32, 0i32)
 
     marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
         assert na != NODE_NONE && nb != NODE_NONE

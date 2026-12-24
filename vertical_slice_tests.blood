@@ -543,10 +543,10 @@ test "vertical_slice msh2 15-box x 6-facing shapes, vertex32 overlays, and 0-arg
     assert fcs.get_slot(FILTER_SLOT_GHOST_START).count == 64i32
     assert storage.mass_totals_equal(m0.view_of(), storage.compute_total_mass(fcs).view_of())
 
-    // Verify 0-arg SDK v2 hook entrypoints compile and run cleanly on SimHostV2.
+    // Verify 0-arg SDK v2 hook entrypoints compile and run cleanly on SimHost.
     let smoke_sim = marrow.sim_new()
     defer marrow.sim_close(move smoke_sim)
-    provide { marrow.SimHostV2(smoke_sim) } {
+    provide { marrow.SimHost(smoke_sim) } {
         reset_live_state()
         on_init()
         let snap0: LaserLiveSnapshot = live_state_snapshot()
@@ -570,7 +570,7 @@ test "vertical_slice msh2 15-box x 6-facing shapes, vertex32 overlays, and 0-arg
     }
 }
 
-test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
+test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHost" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
 
@@ -607,7 +607,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
     marrow.sim_push_packet(sim, ch_place, pid, ev_p1)
     marrow.sim_push_packet(sim, ch_place, pid, ev_p2)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         let _ = marrow.WorldWrite.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_iron, 12i64, false)
@@ -622,7 +622,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
         held_item_hash: h_wrench, face: graph.DIR_UP, flags: ITEM_ACT_FLAG_SNEAKING, card_slot: 0u8,
     })
     marrow.sim_push_packet(sim, ch_item, pid, ev_bind)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         assert live_state_snapshot().bound_wrench_count == 1u32
         // Render wrench-bound hover HUD when no screen is open.
@@ -634,7 +634,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
         held_item_hash: h_wrench, face: graph.DIR_UP, flags: 0u8, card_slot: 0u8,
     })
     marrow.sim_push_packet(sim, ch_item, pid, ev_link)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         let sl: LaserLiveSnapshot = live_state_snapshot()
         assert sl.link_count == 1u32 && sl.bound_wrench_count == 0u32
@@ -649,7 +649,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
         held_item_hash: 0u64, clicked_face: graph.DIR_WEST, sneaking: false,
     })
     marrow.sim_push_packet(sim, ch_interact, pid, ev_open)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         let so: LaserLiveSnapshot = live_state_snapshot()
         assert so.active_screen_kind == LIVE_SCREEN_NODE && so.has_active_session && so.active_face == graph.DIR_WEST
@@ -658,7 +658,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
 
     // 5. Press Escape on client tick -> closes the active screen cleanly.
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, true)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_client_tick()
         let sc: LaserLiveSnapshot = live_state_snapshot()
         assert sc.active_screen_kind == LIVE_SCREEN_NONE && !sc.has_active_session
@@ -668,7 +668,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
     // 6. Install Extract/Insert cards, step server tick via on_server_tick, verify real transfer + meta_id.
     let nid_a: u32 = NODE_NONE
     let nid_b: u32 = NODE_NONE
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         nid_a = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
         nid_b = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
         assert nid_a != NODE_NONE && nid_b != NODE_NONE
@@ -712,7 +712,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
     })
     marrow.sim_push_packet(sim, ch_item, pid, ev_copy)
     marrow.sim_push_packet(sim, ch_item, pid, ev_paste)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         assert live_state_snapshot().cloner_has_snapshot
         let pasted: CardConfig = live_state_get_card(nid_b, graph.DIR_EAST, 1u64)
@@ -737,7 +737,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
     if encode_laserio_s2c(s2c_pkt) is .Some(s2c_raw) {
         marrow.sim_push_packet(sim, ch_s2c, 0u32, s2c_raw.view_of())
     }
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_net_c2s()
         on_net_s2c()
         assert live_state_snapshot().c2s_applied_count == 1u64
@@ -748,19 +748,19 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
     // 9. Test chunk unload / reload hooks preserve links while toggling loaded state.
     let ev_cu: [u8; 12] = encode_chunk_event(LaserChunkEvent { dim: 0i32, cx: 0i32, cz: 0i32 })
     marrow.sim_push_packet(sim, ch_cunload, 0u32, ev_cu)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_unload()
         assert !live_state_is_node_loaded(nid_a)
         assert live_state_snapshot().link_count == 1u32
     }
     marrow.sim_push_packet(sim, ch_cload, 0u32, ev_cu)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_chunk_load()
         assert live_state_is_node_loaded(nid_a)
     }
 
     // 10. Save -> reset_live_state -> verify cleared -> load -> verify full MTLV state survived!
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_world_save()
         assert !live_state_snapshot().dirty
 
@@ -789,7 +789,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
         player_id: pid, dim: 0i32, x: 0i32, y: 64i32, z: 0i32,
     })
     marrow.sim_push_packet(sim, ch_break, pid, ev_brk)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_block_interact()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
         on_block_break()
@@ -844,7 +844,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHostV2" {
         held_item_hash: 0u64, clicked_face: graph.DIR_NORTH, sneaking: false,
     })
     marrow.sim_push_packet(sim2, ch_interact, 1u32, ev_open1)
-    provide { marrow.SimHostV2(sim2) } {
+    provide { marrow.SimHost(sim2) } {
         on_init()
         on_block_place()
         on_item_action()

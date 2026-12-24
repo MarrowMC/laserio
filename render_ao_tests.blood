@@ -86,7 +86,7 @@ test "render_live_all_mesh_instances_emit_full_ao_and_expected_emissive" {
     let padv_idle: u64 = graph.pack_pos(3i32, 64i32, 6i32)
     let _: u32 = LaserWorld.add_node(mut st.world, 0i32, padv_idle, .ConnectorAdv, mesh.FACE_NORTH)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let stats: LioRenderStats = lio_submit_world_render(
             mut cache, st, 0i32, 0.5f32, 1.5f32, 65.0f32, 3.0f32, 64.0f32, .None,
         )

@@ -1,6 +1,6 @@
 namespace laserio
 
-// Comprehensive `marrow.SimHostV2` tests for `mods/laserio/gui_sdk.blood`,
+// Comprehensive `marrow.SimHost` tests for `mods/laserio/gui_sdk.blood`,
 // `mods/laserio/hooks.blood`, and `mods/laserio/bridge.blood`.
 // Private helpers use the `lgst_` prefix to avoid collisions across `namespace laserio`.
 
@@ -118,7 +118,7 @@ priv fn lgst_place_node(
         clicked_face: graph.DIR_UP,
     })
     marrow.sim_push_packet(s, marrow.channel_hash(LASER_EV_CHANNEL_BLOCK_PLACE), pid, ev)
-    provide { marrow.SimHostV2(s) } {
+    provide { marrow.SimHost(s) } {
         on_block_place()
         live_state_node_at(dim, x, y, z) ?? NODE_NONE
     }
@@ -144,7 +144,7 @@ priv fn lgst_open_node(
         sneaking: false,
     })
     marrow.sim_push_packet(s, marrow.channel_hash(LASER_EV_CHANNEL_BLOCK_INTERACT), pid, ev)
-    provide { marrow.SimHostV2(s) } {
+    provide { marrow.SimHost(s) } {
         on_block_interact()
     }
 }
@@ -207,7 +207,7 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     let pid: u32 = 1u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 64.0f64, z: 4.0f64 })
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         let _ = marrow.WorldWrite.set_block(0i32, 2i32, 65i32, 2i32, 1u32)
@@ -225,7 +225,7 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     let nid: u32 = lgst_place_node(sim, pid, 0i32, 2i32, 64i32, 2i32)
     assert nid != NODE_NONE
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let c: CardConfig = CardConfig.new(CARD_ITEM)
         assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, c)
         let fdef: FilterDef = FilterDef.new(FILTER_BASIC)
@@ -240,7 +240,7 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     }
 
     lgst_open_node(sim, pid, 0i32, 2i32, 64i32, 2i32, graph.DIR_NORTH)
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
 
     assert lgst_has_node(sim, "laserio.node.panel")
     assert lgst_has_node(sim, "laserio.node.tab_0")
@@ -259,7 +259,7 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
 
     // Give player a CardHolder -> docked 15-slot drawer appears.
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = marrow.WorldWrite.set_player_slot(pid, 1u16, marrow.StackHandle {
             key: mod_item_resource_key(ITEM_CARD_HOLDER, 0u32),
             amount: 1i64,
@@ -276,7 +276,7 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
     marrow.sim_set_hovered(sim, "laserio.node.card_0")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     assert lgst_has_tooltip(sim, "laserio.tooltip.filter_preview")
     assert lgst_count_tooltip_items(sim) == 7u32
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, false)
@@ -285,13 +285,13 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     // Switch face tab to East (`5`), then back to North (`2`).
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.node.tab_5")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_face == graph.DIR_EAST
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.node.tab_2")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_face == graph.DIR_NORTH
     }
@@ -299,7 +299,7 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     // Right-click card slot 0 -> opens CardScreen.
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.node.card_0")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CARD
     }
@@ -307,13 +307,13 @@ test "gui_sdk_node_screen_tabs_holder_drawer_player_slots_and_tooltip" {
     // Back to Node -> Settings -> ConnectorScreen.
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.back")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.node.settings")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CONNECTOR
         reset_live_state()
@@ -325,14 +325,14 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     defer marrow.sim_close(move sim)
     let pid: u32 = 2u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
     let nid: u32 = lgst_place_node(sim, pid, 0i32, 0i32, 64i32, 0i32)
 
     let fid_cnt: u32 = FILTER_NONE_ID
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, CardConfig.new(CARD_ITEM))
         assert live_state_set_card(nid, graph.DIR_NORTH, 1u64, CardConfig.new(CARD_FLUID))
         let ce: CardConfig = CardConfig.new(CARD_ENERGY)
@@ -347,19 +347,19 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     }
 
     // 1. Item card + inline FilterCount tray scroll clamped at 4096.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_card_screen(nid, graph.DIR_NORTH, 0u8, pid)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_CONTROL, true)
     marrow.sim_click(sim, "laserio.card.inline_slot_0")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     assert lgst_has_node(sim, "laserio.card.panel")
     assert lgst_has_node(sim, "laserio.card.inline_filter")
     assert lgst_has_node(sim, "laserio.card.inline_slot_14")
     assert lgst_has_node(sim, "inv_35")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let f_opt: Option<FilterDef> = live_state_get_filter(fid_cnt)
         assert f_opt is .Some(_)
         if f_opt is .Some(fd) {
@@ -370,7 +370,7 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     marrow.sim_advance_frame(sim)
     marrow.sim_set_hovered(sim, "laserio.card.inline_slot_0")
     lgst_set_scroll(sim, -1.0f32)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         if live_state_get_filter(fid_cnt) is .Some(fd) {
             assert fd.slots[0u64].amount == 3_456i64
@@ -386,29 +386,29 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     // Cycle Mode -> Extract, check priority/RR/exact/regulate.
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.mode")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 0u64).mode == MODE_EXTRACT
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.rr")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 0u64).round_robin == RR_TRUE
     }
 
     // 2. Fluid card stepper (mB <-> droplets).
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_card_screen(nid, graph.DIR_NORTH, 1u8, pid)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_CONTROL, true)
     marrow.sim_click(sim, "laserio.card.mode")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.card.amount")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert fluid_units_to_mb(live_state_get_card(nid, graph.DIR_NORTH, 1u64).extract_amt) == 4_000i64
     }
@@ -416,63 +416,63 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     marrow.sim_set_key(sim, marrow.KEY_LEFT_CONTROL, false)
 
     // 3. Energy card: 150 - 100 -> clamped to 100 FE; +Shift -> 1100 FE; limit_pct 100 -> 99.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_card_screen(nid, graph.DIR_NORTH, 2u8, pid)
     }
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.card.amount")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 2u64).extract_amt == 100i64
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
     marrow.sim_click(sim, "laserio.card.amount")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 2u64).extract_amt == 1_100i64
     }
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, false)
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.card.limit_pct")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 2u64).insert_limit_pct == 99u8
     }
 
     // 4. Redstone card: Input -> Output, toggle Strong, cycle Invert.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_card_screen(nid, graph.DIR_NORTH, 3u8, pid)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.mode")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 3u64).mode == RS_CARD_OUTPUT
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.rs_strong")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert card_rs_strong(live_state_get_card(nid, graph.DIR_NORTH, 3u64))
     }
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.card.rs_logic")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert card_rs_output_logic(live_state_get_card(nid, graph.DIR_NORTH, 3u64)) == RS_LOGIC_INVERT
     }
 
     // 5. Chemical card renders cleanly & steps down from 15,000 mB.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_card_screen(nid, graph.DIR_NORTH, 4u8, pid)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.mode")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.card.amount")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_card(nid, graph.DIR_NORTH, 4u64).extract_amt == 14_999i64
         reset_live_state()
@@ -484,13 +484,13 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     defer marrow.sim_close(move sim)
     let pid: u32 = 3u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
 
     // 1. FilterBasic + JEI ghost drag green highlight & drop.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid)
     }
     marrow.sim_advance_frame(sim)
@@ -502,11 +502,11 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
         amount: 1i64,
     })
     marrow.sim_click(sim, "laserio.filter.ghost_0")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     assert lgst_has_node(sim, "laserio.filter.panel")
     assert lgst_has_node(sim, "laserio.filter.ghost_14")
     assert lgst_has_surface_color(sim, 0x4ADE_80FFu32)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let fd: FilterDef = live_state_get_active_filter()
         assert fd.canonical_hashes[0u64] == item_h
     }
@@ -515,25 +515,25 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     // 2. FilterBasic Allow -> Deny & NBT toggle.
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.filter.allow")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert !live_state_get_active_filter().allow_list
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.filter.nbt")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_active_filter().match_meta
     }
 
     // 3. FilterCount forced Allow & 4096 cap.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_COUNT, pid)
     }
     marrow.sim_advance_frame(sim)
     lgst_set_drag(sim, marrow.DragPayload { kind: marrow.DRAG_KIND_ITEM, key: item_h, meta_hash: 0u64, amount: 99_999i64 })
     marrow.sim_click(sim, "laserio.filter.ghost_0")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         let fd: FilterDef = live_state_get_active_filter()
         assert fd.allow_list
@@ -544,7 +544,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     // 4. FilterTag: blue candidate tags from inspect slot, Shift toggle, Shift++ add-all.
     let iron_ck: content.CanonicalKey = canonical_item_key("minecraft", "iron_ingot")
     let iron_rk: resource.ResourceKey = canonical_key_to_resource(iron_ck, 0u32)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         live_state_add_catalog_tag(iron_rk, 101u32)
         live_state_add_catalog_tag(iron_rk, 202u32)
         assert live_state_set_filter_inspect(iron_rk.bits, 0u32)
@@ -553,7 +553,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
     marrow.sim_click(sim, "laserio.filter.cand_0")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         let fd: FilterDef = live_state_get_active_filter()
         assert fd.tags.len() == 1u64
@@ -562,7 +562,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     assert lgst_has_node(sim, "laserio.filter.cand_1")
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.filter.add")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         let fd: FilterDef = live_state_get_active_filter()
         assert fd.tags.len() == 2u64
@@ -570,7 +570,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, false)
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.filter.clear")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_active_filter().tags.len() == 0u64
     }
@@ -578,14 +578,14 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     // 5. FilterMod: populates mod_ids from catalog and draws mod list well.
     let mod_ck: content.CanonicalKey = canonical_item_key("mekanism", "ingot_osmium")
     let mod_rk: resource.ResourceKey = canonical_key_to_resource(mod_ck, 0u32)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         live_state_set_catalog_mod(mod_rk, 42u16)
         assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_MOD, pid)
     }
     marrow.sim_advance_frame(sim)
     lgst_set_drag(sim, marrow.DragPayload { kind: marrow.DRAG_KIND_ITEM, key: mod_ck.id_hash, meta_hash: 0u64, amount: 1i64 })
     marrow.sim_click(sim, "laserio.filter.ghost_0")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_active_filter().mod_ids[0u64] == 42u16
     }
@@ -596,23 +596,23 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     let patch: component.ComponentPatch = component.ComponentPatch.new()
     let dmg_bytes: [u8; 4] = [0x0Cu8, 0u8, 0u8, 0u8]
     component.ComponentPatch.set_key(mut patch, "minecraft:damage", dmg_bytes)
-    let meta_id: u32 = provide { marrow.SimHostV2(sim) } {
+    let meta_id: u32 = provide { marrow.SimHost(sim) } {
         live_state_intern_component_patch(patch)
     }
     assert meta_id != 0u32
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_set_filter_inspect(iron_rk.bits, meta_id)
         assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_NBT, pid)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.filter.cand_0")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     assert lgst_has_node(sim, "laserio.filter.cand_0")
     assert lgst_has_node(sim, "laserio.filter.nbt_preview")
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
     marrow.sim_click(sim, "laserio.filter.cand_0")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_get_active_filter().nbt_preds.len() == 1u64
         reset_live_state()
@@ -625,13 +625,13 @@ test "gui_sdk_connector_screen_5_sliders_default_and_apply" {
     defer marrow.sim_close(move sim)
     let pid: u32 = 4u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
     let nid: u32 = lgst_place_node(sim, pid, 0i32, 0i32, 64i32, 0i32)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         live_state_open_connector_screen(nid, true, pid)
     }
     marrow.sim_advance_frame(sim)
@@ -641,7 +641,7 @@ test "gui_sdk_connector_screen_5_sliders_default_and_apply" {
     marrow.sim_set_slider(sim, "laserio.conn.slider_a", 200.0f32)
     marrow.sim_set_slider(sim, "laserio.conn.slider_w", 55.0f32)
     marrow.sim_click(sim, "laserio.conn.apply")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_node_color(nid) == pack_rgba(16u8, 64u8, 192u8, 200u8)
         assert live_state_node_wrench_alpha(nid) == 55u8
@@ -651,7 +651,7 @@ test "gui_sdk_connector_screen_5_sliders_default_and_apply" {
 
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.conn.default")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_node_color(nid) == DEFAULT_LASER_COLOR_RGBA
         assert live_state_node_wrench_alpha(nid) == 0u8
@@ -664,7 +664,7 @@ test "gui_sdk_holder_screen_auto_pull_and_stacked_card_lock" {
     defer marrow.sim_close(move sim)
     let pid: u32 = 5u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
         assert live_state_deposit_holder(ITEM_CARD_ITEM, 3u8) == 3u8
@@ -674,7 +674,7 @@ test "gui_sdk_holder_screen_auto_pull_and_stacked_card_lock" {
 
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.holder.auto")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().holder_active
     }
@@ -685,7 +685,7 @@ test "gui_sdk_holder_screen_auto_pull_and_stacked_card_lock" {
     // Right-click stacked card (`count = 3 > 1`) -> opens locked CardScreen.
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.holder.slot_0")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CARD
         assert live_state_active_card_locked()
@@ -694,13 +694,13 @@ test "gui_sdk_holder_screen_auto_pull_and_stacked_card_lock" {
     // Back to holder, right-click single card (`count = 1`) -> unlocked CardScreen.
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.back")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_HOLDER
     }
     marrow.sim_advance_frame(sim)
     lgst_set_right_click(sim, "laserio.holder.slot_1")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CARD
         assert !live_state_active_card_locked()
@@ -711,7 +711,7 @@ test "gui_sdk_holder_screen_auto_pull_and_stacked_card_lock" {
 test "gui_sdk_redstone_set_preserves_power" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert live_state_redstone_get(0i32, 10i32, 64i32, 10i32) == 0u8
         live_state_redstone_set(0i32, 10i32, 64i32, 10i32, 11u8)
         assert live_state_redstone_get(0i32, 10i32, 64i32, 10i32) == 11u8
@@ -733,7 +733,7 @@ test "gui_sdk_world_render_calls_lio_submit_with_camera_wrench_and_partial_tick"
     defer marrow.sim_close(move sim)
     let pid: u32 = 6u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 100.0f64, y: 64.0f64, z: 105.0f64 })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
     }
@@ -750,7 +750,7 @@ test "gui_sdk_world_render_calls_lio_submit_with_camera_wrench_and_partial_tick"
         player_id: pid, dim: 0i32, x: 104i32, y: 64i32, z: 100i32,
         held_item_hash: h_wrench, face: graph.DIR_UP, flags: 0u8, card_slot: 0u8,
     }))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_item_action()
         live_state_set_camera(0i32, 100.0f64, 65.5f64, 105.0f64, 0.75f32, 2u8)
         let _ = marrow.WorldWrite.set_player_slot(pid, LASERIO_PLAYER_OFFHAND_SLOT, marrow.StackHandle {
@@ -780,7 +780,7 @@ test "gui_sdk_world_render_calls_lio_submit_with_camera_wrench_and_partial_tick"
     assert rel_x_ok
 
     // Move wrench to selected hotbar slot 2 -> still held; clear -> not held.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = marrow.WorldWrite.set_player_slot(pid, LASERIO_PLAYER_OFFHAND_SLOT, marrow.stack_handle_empty())
         let _ = marrow.WorldWrite.set_player_slot(pid, 2u16, marrow.StackHandle {
             key: mod_item_resource_key(ITEM_LASER_WRENCH, 0u32),
@@ -806,7 +806,7 @@ test "gui_sdk_player_inv_transfer_and_live_slot_move_no_dupes_no_voids" {
     let rk_gold: resource.ResourceKey = canonical_key_to_resource(canonical_item_key("minecraft", "gold_ingot"), 0u32)
     let rk_card: resource.ResourceKey = mod_item_resource_key(ITEM_CARD_ITEM, 0u32)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
 
@@ -843,14 +843,14 @@ test "gui_sdk_player_inv_transfer_and_live_slot_move_no_dupes_no_voids" {
     lgst_open_node(sim, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH)
     marrow.sim_advance_frame(sim)
     marrow.sim_set_slot_action(sim, "inv_27", marrow.SlotAction.QuickMove)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(pid, 0u16))
         assert live_state_get_card(nid, graph.DIR_NORTH, 0u64).kind == CARD_ITEM
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_set_slot_action(sim, "laserio.node.card_0", marrow.SlotAction.QuickMove)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_hud_2d()
         assert CardConfig.is_empty(live_state_get_card(nid, graph.DIR_NORTH, 0u64))
         let total: i64 = 0i64
@@ -870,7 +870,7 @@ test "gui_sdk_player_inv_transfer_and_live_slot_move_no_dupes_no_voids" {
 @budget(max_heap_allocs: 0)
 priv fn lgst_budget_on_hud_2d() needs {
     marrow.Core,
-    marrow.UiV2,
+    marrow.Ui,
     marrow.Input,
     marrow.WorldRead,
     marrow.WorldWrite,
@@ -898,21 +898,21 @@ test "gui_sdk_on_hud_2d_honors_hud_hidden_zero_alloc" {
     let pid: u32 = 1u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 64.0f64, z: 4.0f64 })
 
-    provide { marrow.SimHostV2(sim) } { reset_live_state() }
+    provide { marrow.SimHost(sim) } { reset_live_state() }
 
     // Before live state exists, truthy hud.hidden stays zero-alloc and does not lazily allocate state.
     lgst_set_hud_hidden(sim, "1")
-    provide { marrow.SimHostV2(sim) } { lgst_budget_on_hud_2d() }
+    provide { marrow.SimHost(sim) } { lgst_budget_on_hud_2d() }
     assert lgst_ui_draw_counts(sim) == (0u64, 0u64, 0u64, 0u64)
-    provide { marrow.SimHostV2(sim) } { assert !live_state_snapshot().present }
+    provide { marrow.SimHost(sim) } { assert !live_state_snapshot().present }
 
     // Initialize, open a LaserNode screen, and verify baseline renders when hud.hidden is cleared.
     lgst_set_hud_hidden(sim, "")
-    provide { marrow.SimHostV2(sim) } { on_init() }
+    provide { marrow.SimHost(sim) } { on_init() }
     let _nid: u32 = lgst_place_node(sim, pid, 0i32, 2i32, 64i32, 2i32)
     lgst_open_node(sim, pid, 0i32, 2i32, 64i32, 2i32, graph.DIR_NORTH)
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     let base: (u64, u64, u64, u64) = lgst_ui_draw_counts(sim)
     assert base.0 > 0u64 && base.1 > 0u64
 
@@ -922,9 +922,9 @@ test "gui_sdk_on_hud_2d_honors_hud_hidden_zero_alloc" {
     while ti < 9u64 {
         marrow.sim_advance_frame(sim)
         lgst_set_hud_hidden(sim, truthy[ti])
-        provide { marrow.SimHostV2(sim) } { lgst_budget_on_hud_2d() }
+        provide { marrow.SimHost(sim) } { lgst_budget_on_hud_2d() }
         assert lgst_ui_draw_counts(sim) == (0u64, 0u64, 0u64, 0u64)
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
         }
         ti += 1u64
@@ -939,7 +939,7 @@ test "gui_sdk_on_hud_2d_honors_hud_hidden_zero_alloc" {
     }
     marrow.sim_advance_frame(sim)
     lgst_set_hud_hidden(sim, "false")
-    provide { marrow.SimHostV2(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
     let restored: (u64, u64, u64, u64) = lgst_ui_draw_counts(sim)
     assert restored.0 > 0u64 && restored.1 > 0u64
 
@@ -948,7 +948,7 @@ test "gui_sdk_on_hud_2d_honors_hud_hidden_zero_alloc" {
     assert !lhk_cfg_is_truthy("yessir")
     assert lhk_cfg_is_truthy("                        TRUE")
 
-    provide { marrow.SimHostV2(sim) } { reset_live_state() }
+    provide { marrow.SimHost(sim) } { reset_live_state() }
 }
 
 priv fn lgst_set_viewport(s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, vw: i32, vh: i32) {
@@ -1011,7 +1011,7 @@ priv fn lgst_assert_unique_ids(s: std.sync.Shared<std.sync.Mutex<marrow.SimState
 test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
-    let th: kit_vanilla.VanillaTheme = provide { marrow.SimHostV2(sim) } { lio_sdk_theme_from_ui() }
+    let th: kit_vanilla.VanillaTheme = provide { marrow.SimHost(sim) } { lio_sdk_theme_from_ui() }
     let empty_items: Vec<marrow.ItemView> = Vec.new<marrow.ItemView>()
     let empty_tips: Vec<LioCardTooltipInfo> = Vec.new<LioCardTooltipInfo>()
     let inp: LioGuiInput = LioGuiInput {
@@ -1026,7 +1026,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
     // 1. Undocked Node at 320x240 stays centered at x = 72.
     lgst_set_viewport(sim, 320i32, 240i32)
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let nv0: LioNodeSdkView = LioNodeSdkView {
             active_face: graph.DIR_NORTH, face_card_counts: [0u8; 6], face_has_adj: [false; 6],
             show_particles: true, holder_docked: false, holder_auto_pull: false,
@@ -1041,7 +1041,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
 
     // 2. Docked Node at 320x240 centers the combined 276px group (drawer at 22, panel at 122).
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let nv1: LioNodeSdkView = LioNodeSdkView {
             active_face: graph.DIR_NORTH, face_card_counts: [0u8; 6], face_has_adj: [false; 6],
             show_particles: true, holder_docked: true, holder_auto_pull: false,
@@ -1062,7 +1062,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
     // 3. Card with inline filter only and back tab at 320x240 keeps back tab and rightmost column in [0, 320].
     let cc: CardConfig = CardConfig.new(CARD_ITEM)
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let cv_f: LioCardSdkView = LioCardSdkView {
             card: cc, max_fe_tick: DEFAULT_MAX_FE_TICK,
             filter_kind: FILTER_BASIC, inline_allow: true, inline_match_meta: false,
@@ -1082,7 +1082,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
 
     // 4. Card with both holder and inline filter at 320x240 shows one drawer at a time and toggles via tab.
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let cv_b: LioCardSdkView = LioCardSdkView {
             card: cc, max_fe_tick: DEFAULT_MAX_FE_TICK,
             filter_kind: FILTER_BASIC, inline_allow: true, inline_match_meta: false,
@@ -1102,7 +1102,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
     // Click toggle tab -> flips to docked holder drawer on next frame.
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.card.drawer_toggle")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let cv_b2: LioCardSdkView = LioCardSdkView {
             card: cc, max_fe_tick: DEFAULT_MAX_FE_TICK,
             filter_kind: FILTER_BASIC, inline_allow: true, inline_match_meta: false,
@@ -1113,7 +1113,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
         assert act_t.kind == .None
     }
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let cv_b3: LioCardSdkView = LioCardSdkView {
             card: cc, max_fe_tick: DEFAULT_MAX_FE_TICK,
             filter_kind: FILTER_BASIC, inline_allow: true, inline_match_meta: false,
@@ -1133,7 +1133,7 @@ test "gui_sdk_drawers_stay_inside_narrow_viewport_and_toggle_when_both_active" {
     // 5. At 376x240 and 427x240 both drawers fit side by side with no toggle tab.
     lgst_set_viewport(sim, 376i32, 240i32)
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let cv_w: LioCardSdkView = LioCardSdkView {
             card: cc, max_fe_tick: DEFAULT_MAX_FE_TICK,
             filter_kind: FILTER_BASIC, inline_allow: true, inline_match_meta: false,
@@ -1218,7 +1218,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
         card_occupied: [false; 9], holder_is_card: [false; 15],
     }
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_node_screen_sdk(th_light, nv, empty_items.view_of(), marrow.item_view_empty(), empty_items.view_of(), empty_items.view_of(), empty_tips.view_of(), inp)
     }
     assert lgst_has_backdrop_first(sim, 427.0f32, 240.0f32)
@@ -1232,7 +1232,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
 
     marrow.sim_advance_frame(sim)
     marrow.sim_set_hovered(sim, "laserio.node.recipes")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_node_screen_sdk(th_light, nv, empty_items.view_of(), marrow.item_view_empty(), empty_items.view_of(), empty_items.view_of(), empty_tips.view_of(), inp)
     }
     let .Some((rh_col, rh_flg)) = lgst_find_glyph_style(sim, "Recipes") else { assert false; return }
@@ -1240,7 +1240,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
 
     // 2. NodeScreen (dark) keeps light shadowed button text (yellow when hovered, white when idle).
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_node_screen_sdk(th_dark, nv, empty_items.view_of(), marrow.item_view_empty(), empty_items.view_of(), empty_items.view_of(), empty_tips.view_of(), inp)
     }
     assert lgst_has_backdrop_first(sim, 427.0f32, 240.0f32)
@@ -1248,7 +1248,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
     assert rdh_col == 0xFFFF_A0FFu32 && (rdh_flg & marrow.GLYPH_FLAG_SHADOW) != 0u8
     marrow.sim_set_hovered(sim, "")
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_node_screen_sdk(th_dark, nv, empty_items.view_of(), marrow.item_view_empty(), empty_items.view_of(), empty_items.view_of(), empty_tips.view_of(), inp)
     }
     let .Some((rd_col, rd_flg)) = lgst_find_glyph_style(sim, "Recipes") else { assert false; return }
@@ -1264,7 +1264,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
         holder_docked: false, holder_auto_pull: false, holder_is_card: [false; 15],
     }
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_card_screen_sdk(th_light, cv, marrow.item_view_empty(), marrow.item_view_empty(), empty_items.view_of(), empty_items.view_of(), empty_items.view_of(), inp)
     }
     assert lgst_has_backdrop_first(sim, 427.0f32, 240.0f32)
@@ -1281,7 +1281,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
         is_mb: false, from_card: true, selected_idx: -1i32, input_text: "",
     }
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_filter_screen_sdk(th_light, mut fv, empty_items.view_of(), marrow.item_view_empty(), empty_rows.view_of(), empty_items.view_of(), inp)
     }
     assert lgst_has_backdrop_first(sim, 427.0f32, 240.0f32)
@@ -1299,7 +1299,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
         has_partner: false, partner_id: NODE_NONE, partner_dim: 0i32, partner_x: 0i32, partner_y: 0i32, partner_z: 0i32,
     }
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_connector_screen_sdk(th_light, mut connv, inp)
     }
     assert lgst_has_backdrop_first(sim, 427.0f32, 240.0f32)
@@ -1312,7 +1312,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
         auto_pull: true, slot_is_card: [false; 15], slot_counts: [0u8; 15],
     }
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let _ = draw_holder_screen_sdk(th_light, hv, empty_items.view_of(), empty_items.view_of(), empty_tips.view_of(), inp)
     }
     assert lgst_has_backdrop_first(sim, 427.0f32, 240.0f32)

@@ -1,6 +1,6 @@
 namespace laserio
 
-// Unit and `marrow.SimHostV2` integration tests for `mods/laserio/render_live.blood`.
+// Unit and `marrow.SimHost` integration tests for `mods/laserio/render_live.blood`.
 // Private helpers use the `lrlt_` prefix to avoid collisions across `namespace laserio`.
 
 priv fn lrlt_approx(a: f32, b: f32, eps: f32) -> bool {
@@ -49,9 +49,9 @@ priv fn lrlt_first_instance_for(
     })
 }
 
-// Zero-allocation `GpuV2` stub returning monotonic handles (or `0` when `deny_register` is true)
+// Zero-allocation `Gpu` stub returning monotonic handles (or `0` when `deny_register` is true)
 // so we can verify `@budget(max_heap_allocs: 0)` on `lio_submit_world_render` without counting
-// `SimHostV2`'s internal `Vec` draw-log copies.
+// `SimHost`'s internal `Vec` draw-log copies.
 @derive(Copy, Eq)
 priv struct LrltGpuCounts {
     priv deny_register: bool,
@@ -97,7 +97,7 @@ priv fn lrlt_read_counts(c: std.sync.Shared<std.sync.Mutex<LrltGpuCounts>>) -> L
     std.sync.Shared.with_mutex<LrltGpuCounts, LrltGpuCounts>(c, |mut st: LrltGpuCounts| -> LrltGpuCounts { st })
 }
 
-priv layer LrltCountingGpu(c: std.sync.Shared<std.sync.Mutex<LrltGpuCounts>>): marrow.GpuV2 {
+priv layer LrltCountingGpu(c: std.sync.Shared<std.sync.Mutex<LrltGpuCounts>>): marrow.Gpu {
     fn mesh_upload_v32(asset_hash: u64, verts_32b: [u8], indices: [u32], flags: u32) -> u32 {
         let vlen: u64 = verts_32b.len()
         let ilen: u64 = indices.len()
@@ -193,7 +193,7 @@ priv fn lrlt_submit_zero_alloc_wrapper(
     st: LaserLiveState,
     time_sec: f32,
     wrench_src: Option<world_pool.DimPos>,
-) -> LioRenderStats needs { marrow.GpuV2 } {
+) -> LioRenderStats needs { marrow.Gpu } {
     lio_submit_world_render(mut cache, st, 0i32, time_sec, 0.0f32, 64.0f32, 0.0f32, 64.0f32, wrench_src)
 }
 
@@ -326,7 +326,7 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
     assert LioRenderCache.registered_count(cache) == 0u32
 
     // Empty world triggers zero registrations and zero GPU submissions.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s0: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.0f32, 0.0f32, 64.0f32, 0.0f32, 64.0f32, .None)
         assert s0.mesh_instances_submitted == 0u32
         assert s0.meshes_registered_now == 0u32
@@ -360,7 +360,7 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
     let _: u32 = LaserWorld.add_node(mut st.world, -1i32, p_adv_ne, .ConnectorAdv, mesh.FACE_DOWN)
     assert lrlt_link_two(mut st.world, 0i32, p_adv_ow, -1i32, p_adv_ne) == .LinkedAdv
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s1: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.25f32, 4.0f32, 64.5f32, 2.0f32, 64.0f32, .None)
         assert s1.nodes_drawn == 1u32
         assert s1.face_plates_drawn == 2u32
@@ -427,7 +427,7 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
 
     // Second frame at a later time_sec: zero new mesh registrations, different core pulse scale.
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s2: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.35f32, 4.0f32, 64.5f32, 2.0f32, 64.0f32, .None)
         assert s2.meshes_registered_now == 0u32
         assert s2.mesh_instances_submitted == 21u32
@@ -439,7 +439,7 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
     let .Some(core1) = lrlt_first_instance_for(sim, cache.node_core) else { assert false; return }
     assert !lrlt_approx(scale0, core1.rel_pos_sx[3], 0.001f32)
 
-    // Verify no recorded SimHostV2 mesh draw uses a 0 handle, and shimmer particles use additive blend.
+    // Verify no recorded SimHost mesh draw uses a 0 handle, and shimmer particles use additive blend.
     let (no_zero_id, part_ok): (bool, bool) = std.sync.Shared.with_mutex<marrow.SimState, (bool, bool)>(sim, |mut ss: marrow.SimState| -> (bool, bool) {
         let nz: bool = ss.mesh_draws.len() > 0u64
         let i: u64 = 0u64
@@ -493,7 +493,7 @@ test "render_live_linked_beams_colors_dim_filter_culling_and_wrench" {
     let wsrc: Option<world_pool.DimPos> = lio_wrench_src_pos(wr)
     assert wsrc == .Some(world_pool.DimPos.new(0i32, 0i32, 64i32, 0i32))
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.0f32, 2.0f32, 64.5f32, 0.0f32, 32.0f32, wsrc)
         assert s.nodes_drawn == 2u32
         assert s.culled_distance == 2u32
@@ -532,7 +532,7 @@ test "render_live_linked_beams_colors_dim_filter_culling_and_wrench" {
 
     // Wrench bound in another dimension must NOT draw a wireframe when rendering dim 0.
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s_other: LioRenderStats = lio_submit_world_render(
             mut cache, st, 0i32, 1.1f32, 2.0f32, 64.5f32, 0.0f32, 32.0f32,
             .Some(world_pool.DimPos.new(1i32, 1i32, 64i32, 1i32)),
@@ -543,7 +543,7 @@ test "render_live_linked_beams_colors_dim_filter_culling_and_wrench" {
 
     // Invalid / non-positive `max_dist` or NaN camera cleanly emits nothing.
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s_bad: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.2f32, 0.0f32, 64.0f32, 0.0f32, 0.0f32, wsrc)
         assert s_bad.mesh_instances_submitted == 0u32 && s_bad.beam_segments_submitted == 0u32 && s_bad.line_segments_submitted == 0u32
     }
@@ -566,7 +566,7 @@ test "render_live_transfer_pulse_particles_and_window_decay" {
     assert LaserWorld.set_card(mut st.world, na, mesh.FACE_EAST, 0u64, energy_card)
 
     // Idle frame: default beam switches to active cyan (channel 2 > 0), zero pulse particles.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s0: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.0f32, 2.0f32, 64.5f32, 0.0f32, 64.0f32, .None)
         assert s0.beam_links_drawn == 1u32
         assert s0.pulse_beams_drawn == 0u32
@@ -582,7 +582,7 @@ test "render_live_transfer_pulse_particles_and_window_decay" {
     // Record a transfer (`total_units_moved` increased): emits animated pulse sub-beam + 2 particles.
     st.total_units_moved = 1000i64
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s1: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.05f32, 2.0f32, 64.5f32, 0.0f32, 64.0f32, .None)
         assert s1.pulse_beams_drawn == 1u32
         assert s1.beam_segments_submitted == 3u32
@@ -592,7 +592,7 @@ test "render_live_transfer_pulse_particles_and_window_decay" {
     // Also verify face_ops_used spark when a node face directly transfers.
     st.world.face_ops_used[na.to_u64()][mesh.FACE_EAST.to_u64()] = 1u8
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s2: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.15f32, 2.0f32, 64.5f32, 0.0f32, 64.0f32, .None)
         assert s2.particles_submitted == 3u32
     }
@@ -600,7 +600,7 @@ test "render_live_transfer_pulse_particles_and_window_decay" {
     // Clear face_ops_used and advance past `LIO_TRANSFER_PULSE_WINDOW_SEC`: pulses decay back to 0.
     st.world.face_ops_used[na.to_u64()][mesh.FACE_EAST.to_u64()] = 0u8
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s3: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 3.0f32, 2.0f32, 64.5f32, 0.0f32, 64.0f32, .None)
         assert s3.pulse_beams_drawn == 0u32
         assert s3.particles_submitted == 0u32
@@ -735,7 +735,7 @@ test "render_live_default_red_disabled_plate_redstone_and_edge_cases" {
 
     // Negative time_sec wraps cleanly; default red beam emitted; disabled plate unlit; connector wrench box is 0.375 wide.
     let w_conn: Option<world_pool.DimPos> = .Some(world_pool.DimPos.new(0i32, 0i32, 64i32, 3i32))
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s0: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, -2.5f32, 1.0f32, 64.5f32, 1.0f32, 32.0f32, w_conn)
         assert s0.beam_links_drawn == 1u32
         assert s0.shimmer_rings_drawn == 0u32
@@ -761,7 +761,7 @@ test "render_live_default_red_disabled_plate_redstone_and_edge_cases" {
     // Redstone change on NORTH triggers face spark + link pulse particles; disabling show_particles suppresses particles.
     st.world.face_rs_changed[na.to_u64()] = 1u8 << mesh.FACE_NORTH
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s1: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.0f32, 1.0f32, 64.5f32, 1.0f32, 32.0f32, .None)
         assert s1.particles_submitted == 3u32
         assert s1.pulse_beams_drawn == 1u32
@@ -769,7 +769,7 @@ test "render_live_default_red_disabled_plate_redstone_and_edge_cases" {
     assert LaserWorld.set_show_particles(mut st.world, na, false)
     assert LaserWorld.set_show_particles(mut st.world, nb, false)
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s2: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.1f32, 1.0f32, 64.5f32, 1.0f32, 32.0f32, .None)
         assert s2.particles_submitted == 0u32
     }
@@ -779,7 +779,7 @@ test "render_live_default_red_disabled_plate_redstone_and_edge_cases" {
     let _: u32 = LaserWorld.add_node(mut st.world, 0i32, pd, .ConnectorAdv, mesh.FACE_SOUTH)
     assert lrlt_link_two(mut st.world, 0i32, pc, 0i32, pd) == .LinkedAdv
     marrow.sim_advance_frame(sim)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s3: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.2f32, 1.0f32, 64.5f32, 1.0f32, 32.0f32, .None)
         assert s3.adv_connectors_drawn == 2u32
         assert s3.shimmer_rings_drawn == 0u32
@@ -803,7 +803,7 @@ test "render_live_v32_all_29_slots_and_release_gpu_handles" {
     }
 
     let cache: LioRenderCache = LioRenderCache.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let s0: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.25f32, 4.0f32, 64.0f32, 1.0f32, 64.0f32, .None)
         assert s0.meshes_registered_now == LIO_MESH_SLOT_COUNT.to_u32()
         assert LioRenderCache.registered_count(cache) == LIO_MESH_SLOT_COUNT.to_u32()
@@ -875,7 +875,7 @@ priv fn lrlt_stage_asset(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, 
 }
 
 @budget(max_heap_allocs: 0)
-priv fn lrlt_sync_atlas_zero_alloc(mut cache: LioRenderCache) -> bool needs { marrow.Assets, marrow.GpuV2 } {
+priv fn lrlt_sync_atlas_zero_alloc(mut cache: LioRenderCache) -> bool needs { marrow.Assets, marrow.Gpu } {
     lio_sync_render_atlas_from_assets(mut cache)
 }
 
@@ -893,7 +893,7 @@ test "render_live_atlas_manifest_uvs_texture_lifecycle_and_zero_alloc" {
     // 1. Foreign shared manifest (no assets/laserio/ sprites) is rejected cleanly.
     let foreign_mf: str = "{\"width\":128,\"height\":128,\"sprites\":[{\"path\":\"assets/enderio/textures/block/conduit.png\",\"x\":0,\"y\":0,\"w\":16,\"h\":16}]}"
     lrlt_stage_asset(sim, LIO_ATLAS_MANIFEST_PATH, foreign_mf)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert !lio_sync_render_atlas_from_assets(mut cache)
         // Warm repeat probe is zero-alloc because the rejected length is cached.
         assert !lrlt_sync_atlas_zero_alloc(mut cache)
@@ -925,7 +925,7 @@ test "render_live_atlas_manifest_uvs_texture_lifecycle_and_zero_alloc" {
         lrl_f32_to_unorm16(96.0f32 / 256.0f32),
     ]
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert lio_sync_render_atlas_from_assets(mut cache)
         // Warm repeat after load is a zero-alloc no-op.
         assert !lrlt_sync_atlas_zero_alloc(mut cache)
@@ -955,7 +955,7 @@ test "render_live_atlas_manifest_uvs_texture_lifecycle_and_zero_alloc" {
     assert tex_cnt == 1u64 && bind_cnt >= 3u64 && saw_node_uv && saw_conn_uv && saw_adv_uv
 
     // 3. release_gpu_handles deletes the uploaded atlas texture and clears all mesh handles.
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         LioRenderCache.release_gpu_handles(mut cache)
     }
     let (tex_after, mesh_after): (u64, u64) =

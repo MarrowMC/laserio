@@ -1,12 +1,12 @@
 namespace laserio
 
-// Authentic Minecraft-native `marrow.UiV2` screen renderers for all 5 LaserIO
+// Authentic Minecraft-native `marrow.Ui` screen renderers for all 5 LaserIO
 // screen families (`LaserNode`, `Card`, `Filter`, `CardHolder`, and `Connector` /
 // `NodeSettings`), plus the docked 15-slot `CardHolder` drawer, inline `FilterCount`
 // tray, JEI ghost-drag highlights, and Shift-hover 5-column filter icon tooltip.
 //
 // Every surface snaps to the integer logical pixel grid with `radius_px = 0u8`,
-// tactile 9-slice stone/dark-slate bevels, recessed inset wells, real `UiV2.slot_ex`
+// tactile 9-slice stone/dark-slate bevels, recessed inset wells, real `Ui.slot_ex`
 // container slots, and hard 1px drop-shadowed `Mojangles` glyph runs.
 //
 // Private helpers in this file use the `lgs_` prefix to avoid collisions across
@@ -77,7 +77,7 @@ pub const LIO_GHOST_OP_INC: u8 = 2u8
 pub const LIO_GHOST_OP_DEC: u8 = 3u8
 /// Ghost filter operation tag: adjust `FilterCount` slot by signed scroll `delta`.
 pub const LIO_GHOST_OP_SCROLL: u8 = 4u8
-/// Ghost filter operation tag: drop a `UiV2.drag_payload` into a ghost or inspect slot.
+/// Ghost filter operation tag: drop a `Ui.drag_payload` into a ghost or inspect slot.
 pub const LIO_GHOST_OP_DROP: u8 = 5u8
 
 /// Maximum number of tooltip filter icon columns (`5`).
@@ -156,7 +156,7 @@ pub enum LioGuiSdkActionKind {
     CardChanged,
     /// Ghost filter slot operation (`index = 0..=14`, `aux = LIO_GHOST_OP_*`, `delta = step/delta`).
     FilterGhostOp,
-    /// Drop active `UiV2.drag_payload` onto a ghost filter slot (`index = 0..=14`, `aux = kind`, `key_bits`, `meta_id`).
+    /// Drop active `Ui.drag_payload` onto a ghost filter slot (`index = 0..=14`, `aux = kind`, `key_bits`, `meta_id`).
     FilterGhostDrop,
     /// Inspect slot operation (`index = 15`, `aux = LIO_GHOST_OP_*`, `key_bits`, `meta_id`).
     FilterInspectOp,
@@ -459,9 +459,9 @@ pub struct LioHolderSdkView {
 // Upstream 1.9.11 Stepper & Cap Math Helpers
 // ---------------------------------------------------------------------------
 
-/// Selects the active `kit_vanilla.VanillaTheme` from `marrow.UiV2.tokens()`.
-pub fn lio_sdk_theme_from_ui() -> kit_vanilla.VanillaTheme needs { marrow.UiV2 } {
-    let toks: theme.ThemeTokens = marrow.UiV2.tokens()
+/// Selects the active `kit_vanilla.VanillaTheme` from `marrow.Ui.tokens()`.
+pub fn lio_sdk_theme_from_ui() -> kit_vanilla.VanillaTheme needs { marrow.Ui } {
+    let toks: theme.ThemeTokens = marrow.Ui.tokens()
     let r: u32 = (toks.surface_bg >> 24u32) & 0xFFu32
     let g: u32 = (toks.surface_bg >> 16u32) & 0xFFu32
     let b: u32 = (toks.surface_bg >> 8u32) & 0xFFu32
@@ -676,11 +676,11 @@ priv fn lgs_rect_finite(r: marrow.Rect) -> bool {
     std.f32.is_finite(r.x) && std.f32.is_finite(r.y) && std.f32.is_finite(r.w) && std.f32.is_finite(r.h)
 }
 
-priv fn lgs_fill_rect(r: marrow.Rect, rgba: u32) needs { marrow.UiV2 } {
+priv fn lgs_fill_rect(r: marrow.Rect, rgba: u32) needs { marrow.Ui } {
     if (rgba & 0xFFu32) == 0u32 || !lgs_rect_finite(r) || !(r.w > 0.0f32) || !(r.h > 0.0f32) {
         return
     }
-    marrow.UiV2.surface(kit_vanilla.snap_rect(r), marrow.SurfaceStyle {
+    marrow.Ui.surface(kit_vanilla.snap_rect(r), marrow.SurfaceStyle {
         mode: marrow.SURF_SOLID_RECT,
         rgba0: rgba,
         rgba1: 0u32,
@@ -692,11 +692,11 @@ priv fn lgs_fill_rect(r: marrow.Rect, rgba: u32) needs { marrow.UiV2 } {
     })
 }
 
-priv fn lgs_border_1px(r: marrow.Rect, rgba: u32) needs { marrow.UiV2 } {
+priv fn lgs_border_1px(r: marrow.Rect, rgba: u32) needs { marrow.Ui } {
     if (rgba & 0xFFu32) == 0u32 || !lgs_rect_finite(r) || !(r.w > 0.0f32) || !(r.h > 0.0f32) {
         return
     }
-    marrow.UiV2.surface(kit_vanilla.snap_rect(r), marrow.SurfaceStyle {
+    marrow.Ui.surface(kit_vanilla.snap_rect(r), marrow.SurfaceStyle {
         mode: marrow.SURF_SOLID_RECT,
         rgba0: rgba,
         rgba1: 0u32,
@@ -708,7 +708,7 @@ priv fn lgs_border_1px(r: marrow.Rect, rgba: u32) needs { marrow.UiV2 } {
     })
 }
 
-priv fn lgs_text(id: str, txt: str, x: f32, y: f32, scale: f32, rgba: u32, shadow: bool) needs { marrow.UiV2 } {
+priv fn lgs_text(id: str, txt: str, x: f32, y: f32, scale: f32, rgba: u32, shadow: bool) needs { marrow.Ui } {
     if txt.len() == 0u64 || (rgba & 0xFFu32) == 0u32
         || !std.f32.is_finite(x) || !std.f32.is_finite(y)
         || !std.f32.is_finite(scale) || !(scale > 0.0f32)
@@ -717,32 +717,32 @@ priv fn lgs_text(id: str, txt: str, x: f32, y: f32, scale: f32, rgba: u32, shado
     }
     let flags: u8 = if shadow { marrow.GLYPH_FLAG_SHADOW } else { 0u8 }
     let eff: u8 = if id.len() == 0u64 { flags | marrow.GLYPH_FLAG_NO_NODE } else { flags }
-    marrow.UiV2.glyph_run(id, txt, kit_vanilla.snap_px(x), kit_vanilla.snap_px(y), 0u8, scale, rgba, eff)
+    marrow.Ui.glyph_run(id, txt, kit_vanilla.snap_px(x), kit_vanilla.snap_px(y), 0u8, scale, rgba, eff)
 }
 
-priv fn lgs_viewport_size() -> (f32, f32) needs { marrow.UiV2 } {
-    let (vw, vh): (f32, f32) = marrow.UiV2.viewport()
+priv fn lgs_viewport_size() -> (f32, f32) needs { marrow.Ui } {
+    let (vw, vh): (f32, f32) = marrow.Ui.viewport()
     let sw: f32 = if std.f32.is_finite(vw) && vw > 0.0f32 { vw } else { 427.0f32 }
     let sh: f32 = if std.f32.is_finite(vh) && vh > 0.0f32 { vh } else { 240.0f32 }
     (sw, sh)
 }
 
 // Draws the full-screen vanilla translucent dark dim rect behind an open screen.
-priv fn lgs_draw_backdrop() needs { marrow.UiV2 } {
+priv fn lgs_draw_backdrop() needs { marrow.Ui } {
     let (sw, sh): (f32, f32) = lgs_viewport_size()
-    marrow.UiV2.push_layer(marrow.UiLayer.Bg)
+    marrow.Ui.push_layer(marrow.UiLayer.Bg)
     lgs_fill_rect(marrow.rect(0.0f32, 0.0f32, std.f32.ceil(sw), std.f32.ceil(sh)), LGS_BACKDROP_RGBA)
-    marrow.UiV2.pop_layer()
+    marrow.Ui.pop_layer()
 }
 
-priv fn lgs_viewport_center_group(pw: f32, ph: f32, left_ext: f32, right_ext: f32) -> (f32, f32) needs { marrow.UiV2 } {
+priv fn lgs_viewport_center_group(pw: f32, ph: f32, left_ext: f32, right_ext: f32) -> (f32, f32) needs { marrow.Ui } {
     let (sw, sh): (f32, f32) = lgs_viewport_size()
     let group_w: f32 = left_ext + pw + right_ext
     let group_x: f32 = kit_vanilla.snap_px((sw - group_w) * 0.5f32)
     (kit_vanilla.snap_px(group_x + left_ext), kit_vanilla.snap_px((sh - ph) * 0.5f32))
 }
 
-priv fn lgs_viewport_center(pw: f32, ph: f32) -> (f32, f32) needs { marrow.UiV2 } {
+priv fn lgs_viewport_center(pw: f32, ph: f32) -> (f32, f32) needs { marrow.Ui } {
     lgs_viewport_center_group(pw, ph, 0.0f32, 0.0f32)
 }
 
@@ -771,7 +771,7 @@ priv fn lgs_slot_action_tag(act: marrow.SlotAction) -> Option<(u8, i64)> {
     }
 }
 
-priv fn lgs_try_draw_icon(sprite_path: str, sr: marrow.Rect, enabled: bool, pressed: bool) -> bool needs { marrow.UiV2 } {
+priv fn lgs_try_draw_icon(sprite_path: str, sr: marrow.Rect, enabled: bool, pressed: bool) -> bool needs { marrow.Ui } {
     if sprite_path.len() == 0u64 {
         return false
     }
@@ -781,7 +781,7 @@ priv fn lgs_try_draw_icon(sprite_path: str, sr: marrow.Rect, enabled: bool, pres
     }
     let src: marrow.Rect = marrow.rect(0.0f32, 0.0f32, LG_BTN_SRC_SIZE, LG_BTN_SRC_SIZE)
     let tint: u32 = if enabled { LGS_WHITE } else { LGS_BTN_TEXT_DISABLED }
-    marrow.UiV2.sprite(content.id_hash_full(sprite_path), src, dst, tint)
+    marrow.Ui.sprite(content.id_hash_full(sprite_path), src, dst, tint)
 }
 
 priv fn lgs_draw_btn_chrome_ex(
@@ -793,7 +793,7 @@ priv fn lgs_draw_btn_chrome_ex(
     pressed: bool,
     r: marrow.Rect,
     swatch_rgba: u32,
-) needs { marrow.UiV2 } {
+) needs { marrow.Ui } {
     let sr: marrow.Rect = kit_vanilla.snap_rect(r)
     let dark: bool = lgs_is_dark(th)
     let spr: u32 = if !enabled {
@@ -812,7 +812,7 @@ priv fn lgs_draw_btn_chrome_ex(
         theme.SPR_BTN_IDLE
     }
     let tint: u32 = if enabled && pressed && !dark { LGS_BTN_PRESSED_TINT } else { LGS_WHITE }
-    marrow.UiV2.nine_slice(spr, sr, 1.0f32, false, tint)
+    marrow.Ui.nine_slice(spr, sr, 1.0f32, false, tint)
     if th.mode == theme.ThemeMode.HighContrast {
         let rim: u32 = if hovered { th.tokens.border_focus } else { th.tokens.border_outer }
         lgs_border_1px(sr, rim)
@@ -840,8 +840,8 @@ priv fn lgs_draw_btn_chrome_ex(
             LGS_BTN_TEXT_LIGHT
         }
         let mflags: u8 = if shadow { marrow.GLYPH_FLAG_SHADOW } else { 0u8 }
-        let tw: f32 = marrow.UiV2.measure_text(label, 0u8, 1.0f32, mflags)
-        let lh: f32 = marrow.UiV2.line_height(0u8, 1.0f32)
+        let tw: f32 = marrow.Ui.measure_text(label, 0u8, 1.0f32, mflags)
+        let lh: f32 = marrow.Ui.line_height(0u8, 1.0f32)
         let avail: f32 = sr.w - pad_l - 2.0f32
         let tx: f32 = if tw < avail { sr.x + pad_l + (avail - tw) * 0.5f32 } else { sr.x + pad_l }
         let press_off: f32 = if enabled && pressed { 1.0f32 } else { 0.0f32 }
@@ -857,14 +857,14 @@ priv fn lgs_sprite_button(
     sprite_path: str,
     enabled: bool,
     r: marrow.Rect,
-) -> bool needs { marrow.UiV2 } {
+) -> bool needs { marrow.Ui } {
     let sr: marrow.Rect = kit_vanilla.snap_rect(r)
     if !lgs_rect_finite(sr) || !(sr.w > 0.0f32) || !(sr.h > 0.0f32) {
         return false
     }
-    let inter: marrow.Interaction = marrow.UiV2.sense_ex(id, marrow.UiRole.Button, label, 0.0f32, false, enabled, sr)
+    let inter: marrow.Interaction = marrow.Ui.sense_ex(id, marrow.UiRole.Button, label, 0.0f32, false, enabled, sr)
     if inter.hovered || inter.held {
-        marrow.UiV2.capture_mouse()
+        marrow.Ui.capture_mouse()
     }
     lgs_draw_btn_chrome_ex(th, label, sprite_path, enabled, enabled && inter.hovered, enabled && inter.held, sr, 0u32)
     enabled && inter.clicked
@@ -876,7 +876,7 @@ priv fn lgs_button(
     label: str,
     enabled: bool,
     r: marrow.Rect,
-) -> bool needs { marrow.UiV2 } {
+) -> bool needs { marrow.Ui } {
     lgs_sprite_button(th, id, label, "", enabled, r)
 }
 
@@ -890,11 +890,11 @@ priv fn lgs_sprite_step_button(
     r: marrow.Rect,
     swatch_rgba: u32,
     inp: LioGuiInput,
-) -> i64 needs { marrow.UiV2 } {
+) -> i64 needs { marrow.Ui } {
     let sr: marrow.Rect = kit_vanilla.snap_rect(r)
-    let inter: marrow.Interaction = marrow.UiV2.sense_ex(id, marrow.UiRole.Button, label, val, false, enabled, sr)
+    let inter: marrow.Interaction = marrow.Ui.sense_ex(id, marrow.UiRole.Button, label, val, false, enabled, sr)
     if inter.hovered || inter.held {
-        marrow.UiV2.capture_mouse()
+        marrow.Ui.capture_mouse()
     }
     lgs_draw_btn_chrome_ex(th, label, sprite_path, enabled, enabled && inter.hovered, enabled && inter.held, sr, swatch_rgba)
     if !enabled {
@@ -922,7 +922,7 @@ priv fn lgs_step_button(
     r: marrow.Rect,
     swatch_rgba: u32,
     inp: LioGuiInput,
-) -> i64 needs { marrow.UiV2 } {
+) -> i64 needs { marrow.Ui } {
     lgs_sprite_step_button(th, id, label, "", val, enabled, r, swatch_rgba, inp)
 }
 
@@ -973,7 +973,7 @@ priv fn lgs_tab_x(face: u8) -> f32 {
     }
 }
 
-priv fn lgs_draw_tab_dots(tx: f32, ty: f32, has_cards: bool, has_adj: bool) needs { marrow.UiV2 } {
+priv fn lgs_draw_tab_dots(tx: f32, ty: f32, has_cards: bool, has_adj: bool) needs { marrow.Ui } {
     if has_cards {
         let dr: marrow.Rect = marrow.rect(tx + 3.0f32, ty + 3.0f32, 3.0f32, 3.0f32)
         lgs_fill_rect(dr, LGS_DOT_ACTIVE_FILL)
@@ -1163,21 +1163,21 @@ priv fn lgs_slot_with_hover(
     stack: marrow.ItemView,
     flags: u8,
     r: marrow.Rect,
-) -> (marrow.SlotAction, bool) needs { marrow.UiV2 } {
-    let had_hov: bool = marrow.UiV2.hovered_ingredient().is_some()
+) -> (marrow.SlotAction, bool) needs { marrow.Ui } {
+    let had_hov: bool = marrow.Ui.hovered_ingredient().is_some()
     let act: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, id, stack, flags, r)
-    let now_hov: bool = marrow.UiV2.hovered_ingredient().is_some()
-    let hovered: bool = marrow.UiV2.hit_test(r) || (!had_hov && now_hov)
+    let now_hov: bool = marrow.Ui.hovered_ingredient().is_some()
+    let hovered: bool = marrow.Ui.hit_test(r) || (!had_hov && now_hov)
     (act, hovered)
 }
 
-priv fn lgs_draw_locked_slot(th: kit_vanilla.VanillaTheme, id: str, r: marrow.Rect) needs { marrow.UiV2 } {
+priv fn lgs_draw_locked_slot(th: kit_vanilla.VanillaTheme, id: str, r: marrow.Rect) needs { marrow.Ui } {
     let sr: marrow.Rect = kit_vanilla.snap_rect(r)
     let spr: u32 = if lgs_is_dark(th) { theme.SPR_SLOT_DARK } else { theme.SPR_SLOT_LIGHT }
-    marrow.UiV2.nine_slice(spr, sr, 1.0f32, false, LGS_WHITE)
+    marrow.Ui.nine_slice(spr, sr, 1.0f32, false, LGS_WHITE)
     lgs_fill_rect(marrow.rect(sr.x + 1.0f32, sr.y + 1.0f32, sr.w - 2.0f32, sr.h - 2.0f32), LGS_LOCK_FILL)
     lgs_text("", "L", sr.x + 6.0f32, sr.y + 5.0f32, 1.0f32, LGS_LOCK_TEXT, true)
-    let _: marrow.Interaction = marrow.UiV2.sense_ex(id, marrow.UiRole.Slot, "Locked", 0.0f32, false, false, sr)
+    let _: marrow.Interaction = marrow.Ui.sense_ex(id, marrow.UiRole.Slot, "Locked", 0.0f32, false, false, sr)
 }
 
 priv fn lgs_draw_ghost_slot(
@@ -1191,7 +1191,7 @@ priv fn lgs_draw_ghost_slot(
     r: marrow.Rect,
     drag: marrow.DragPayload,
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
+) -> LioGuiSdkAction needs { marrow.Ui } {
     let sr: marrow.Rect = kit_vanilla.snap_rect(r)
     let (act, hovered): (marrow.SlotAction, bool) = lgs_slot_with_hover(th, id, stack, marrow.SLOT_FLAG_GHOST, sr)
     let drag_ok: bool = lgs_drag_matches(drag, is_mb)
@@ -1204,7 +1204,7 @@ priv fn lgs_draw_ghost_slot(
         let amt: i64 = if stack.count_i64 > 0i64 { stack.count_i64 } else { stack.count.to_i64() }
         let badge: str = lgs_format_count_badge(amt, is_mb)
         if badge.len() > 0u64 {
-            let bw: f32 = marrow.UiV2.measure_text(badge, 0u8, 0.5f32, marrow.GLYPH_FLAG_SHADOW)
+            let bw: f32 = marrow.Ui.measure_text(badge, 0u8, 0.5f32, marrow.GLYPH_FLAG_SHADOW)
             lgs_text("", badge, sr.x + sr.w - bw - 1.0f32, sr.y + sr.h - 6.0f32, 0.5f32, LGS_WHITE, true)
         }
     }
@@ -1276,7 +1276,7 @@ priv fn lgs_draw_ghost_slot(
 pub fn lio_draw_card_filter_tooltip_sdk(
     th: kit_vanilla.VanillaTheme,
     info: LioCardTooltipInfo,
-) needs { marrow.UiV2 } {
+) needs { marrow.Ui } {
     if !info.has_card || !info.has_filter {
         return
     }
@@ -1287,9 +1287,9 @@ pub fn lio_draw_card_filter_tooltip_sdk(
     let grid_w: f32 = cols.to_f32() * cell
     let grid_h: f32 = rows.to_f32() * cell
     let text_w: f32 = 96.0f32
-    let tw0: f32 = marrow.UiV2.measure_text(info.title, 0u8, 1.0f32, marrow.GLYPH_FLAG_SHADOW)
-    let tw1: f32 = marrow.UiV2.measure_text(info.mode_line, 0u8, 1.0f32, marrow.GLYPH_FLAG_SHADOW)
-    let tw2: f32 = marrow.UiV2.measure_text(info.filter_line, 0u8, 1.0f32, marrow.GLYPH_FLAG_SHADOW)
+    let tw0: f32 = marrow.Ui.measure_text(info.title, 0u8, 1.0f32, marrow.GLYPH_FLAG_SHADOW)
+    let tw1: f32 = marrow.Ui.measure_text(info.mode_line, 0u8, 1.0f32, marrow.GLYPH_FLAG_SHADOW)
+    let tw2: f32 = marrow.Ui.measure_text(info.filter_line, 0u8, 1.0f32, marrow.GLYPH_FLAG_SHADOW)
     if std.f32.is_finite(tw0) && tw0 > text_w { text_w = tw0 }
     if std.f32.is_finite(tw1) && tw1 > text_w { text_w = tw1 }
     if std.f32.is_finite(tw2) && tw2 > text_w { text_w = tw2 }
@@ -1300,9 +1300,9 @@ pub fn lio_draw_card_filter_tooltip_sdk(
     let total_w: f32 = kit_vanilla.snap_px(inner_w + pad * 2.0f32)
     let total_h: f32 = kit_vanilla.snap_px(header_h + grid_h + extra_h + pad * 2.0f32)
 
-    let tr: marrow.Rect = marrow.UiV2.begin_tooltip("laserio.tooltip.filter_preview", total_w, total_h)
+    let tr: marrow.Rect = marrow.Ui.begin_tooltip("laserio.tooltip.filter_preview", total_w, total_h)
     if !lgs_rect_finite(tr) {
-        marrow.UiV2.pop_layer()
+        marrow.Ui.pop_layer()
         return
     }
     lgs_fill_rect(tr, th.tokens.tooltip_bg)
@@ -1323,13 +1323,13 @@ pub fn lio_draw_card_filter_tooltip_sdk(
         let cr: marrow.Rect = marrow.rect(lx + c * cell, ly + header_h + r * cell, cell, cell)
         lgs_fill_rect(cr, 0x1E1B_2EFFu32)
         lgs_border_1px(cr, 0x3B34_57FFu32)
-        marrow.UiV2.item("laserio.tooltip.filter_item_${i}", info.items[i], cr)
+        marrow.Ui.item("laserio.tooltip.filter_item_${i}", info.items[i], cr)
         i += 1u64
     }
     if item_n == 0u64 && info.extra_count > 0u32 {
         lgs_text("", "${info.extra_count} rule(s)", lx, ly + header_h, 1.0f32, 0x93C5_FDFFu32, true)
     }
-    marrow.UiV2.pop_layer()
+    marrow.Ui.pop_layer()
 }
 
 // ---------------------------------------------------------------------------
@@ -1345,7 +1345,7 @@ priv fn lgs_draw_holder_drawer(
     holder_views: [marrow.ItemView],
     holder_is_card: [bool; 15],
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
+) -> LioGuiSdkAction needs { marrow.Ui } {
     if !std.f32.is_finite(ox) || !std.f32.is_finite(oy) {
         return LioGuiSdkAction.none()
     }
@@ -1408,8 +1408,8 @@ pub fn draw_node_screen_sdk(
     player_views: [marrow.ItemView],
     tooltips: [LioCardTooltipInfo],
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
-    marrow.UiV2.capture_mouse()
+) -> LioGuiSdkAction needs { marrow.Ui } {
+    marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let left_ext: f32 = if view.holder_docked { LGS_DRAWER_OFFSET_X } else { 0.0f32 }
     let (px, py): (f32, f32) = lgs_viewport_center_group(GUI_PANEL_W, GUI_PANEL_H, left_ext, 0.0f32)
@@ -1547,8 +1547,8 @@ pub fn draw_card_screen_sdk(
     holder_views: [marrow.ItemView],
     player_views: [marrow.ItemView],
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
-    marrow.UiV2.capture_mouse()
+) -> LioGuiSdkAction needs { marrow.Ui } {
+    marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let c: CardConfig = view.card
     let want_holder: bool = view.holder_docked
@@ -1560,7 +1560,7 @@ pub fn draw_card_screen_sdk(
     let narrow_both: bool = want_holder && want_inline && sw < LGS_BOTH_DRAWERS_W
     let narrow_show_holder: bool = if narrow_both {
         let zero_r: marrow.Rect = marrow.rect(0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        marrow.UiV2.scroll_offset(LGS_NARROW_DRAWER_KEY, zero_r, 2.0f32, 1.0f32, 1.0f32) >= 0.5f32
+        marrow.Ui.scroll_offset(LGS_NARROW_DRAWER_KEY, zero_r, 2.0f32, 1.0f32, 1.0f32) >= 0.5f32
     } else {
         false
     }
@@ -1582,7 +1582,7 @@ pub fn draw_card_screen_sdk(
     let action: LioGuiSdkAction = LioGuiSdkAction.none()
     let shift: bool = (inp.mods_mask & marrow.MOD_SHIFT) != 0u8
     let ctrl: bool = (inp.mods_mask & marrow.MOD_CTRL) != 0u8
-    let drag: marrow.DragPayload = marrow.UiV2.drag_payload()
+    let drag: marrow.DragPayload = marrow.Ui.drag_payload()
 
     if has_back {
         if kit_vanilla.mc_tab_side_sdk(th, "laserio.card.back", "<--", false, marrow.rect(px - LGS_SIDE_TAB_EXT_X, py + 1.0f32, LGS_SIDE_TAB_W, LGS_SIDE_TAB_H)) {
@@ -1599,7 +1599,7 @@ pub fn draw_card_screen_sdk(
         }
         if kit_vanilla.mc_tab_side_sdk(th, "laserio.card.drawer_toggle", tab_lbl, false, marrow.rect(tab_x, py + 24.0f32, LGS_SIDE_TAB_W, LGS_SIDE_TAB_H)) {
             let next_val: f32 = if narrow_show_holder { 0.0f32 } else { 1.0f32 }
-            marrow.UiV2.set_scroll_offset(LGS_NARROW_DRAWER_KEY, next_val)
+            marrow.Ui.set_scroll_offset(LGS_NARROW_DRAWER_KEY, next_val)
         }
     }
 
@@ -1926,8 +1926,8 @@ pub fn draw_card_screen_sdk(
 // ---------------------------------------------------------------------------
 
 /// Renders `FilterScreen` for all 5 filter types (`Basic`, `Count`, `Tag`, `Mod`, `NBT`),
-/// updating `input_text_out` whenever the manual `UiV2.text_edit` changes, highlighting
-/// eligible ghost drop targets green while `UiV2.drag_payload` is active, and returning
+/// updating `input_text_out` whenever the manual `Ui.text_edit` changes, highlighting
+/// eligible ghost drop targets green while `Ui.drag_payload` is active, and returning
 /// the triggered `LioGuiSdkAction`.
 pub fn draw_filter_screen_sdk(
     th: kit_vanilla.VanillaTheme,
@@ -1937,8 +1937,8 @@ pub fn draw_filter_screen_sdk(
     rows: [LioFilterListRow],
     player_views: [marrow.ItemView],
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
-    marrow.UiV2.capture_mouse()
+) -> LioGuiSdkAction needs { marrow.Ui } {
+    marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let is_list: bool = view.filter_kind == FILTER_TAG || view.filter_kind == FILTER_NBT
     let pw: f32 = if is_list { GUI_LIST_FILTER_W } else { GUI_PANEL_W }
@@ -1946,7 +1946,7 @@ pub fn draw_filter_screen_sdk(
     let (px, py): (f32, f32) = lgs_viewport_center(pw, ph)
     let action: LioGuiSdkAction = LioGuiSdkAction.none()
     let shift: bool = (inp.mods_mask & marrow.MOD_SHIFT) != 0u8
-    let drag: marrow.DragPayload = marrow.UiV2.drag_payload()
+    let drag: marrow.DragPayload = marrow.Ui.drag_payload()
 
     if view.from_card {
         if kit_vanilla.mc_tab_side_sdk(th, "laserio.filter.back", "<--", false, marrow.rect(px - 25.0f32, py + 1.0f32, 27.0f32, 20.0f32)) {
@@ -2012,13 +2012,13 @@ pub fn draw_filter_screen_sdk(
         if view.filter_kind == FILTER_MOD {
             let well_r: marrow.Rect = marrow.rect(px + 135.0f32, py + 16.0f32, 34.0f32, 54.0f32)
             let inner: marrow.Rect = kit_vanilla.mc_list_well_sdk(th, "laserio.filter.mod_well", well_r)
-            marrow.UiV2.push_clip(inner)
+            marrow.Ui.push_clip(inner)
             let mi: u64 = 0u64
             while mi < rows.len() && mi < 5u64 {
                 lgs_text("laserio.filter.mod_${mi}", rows[mi].label, inner.x + 2.0f32, inner.y + mi.to_f32() * 10.0f32, 0.5f32, th.tokens.text_primary, lgs_use_shadow(th))
                 mi += 1u64
             }
-            marrow.UiV2.pop_clip()
+            marrow.Ui.pop_clip()
         }
         let (pidx, pact): (i32, marrow.SlotAction) = kit_vanilla.mc_player_inventory_sdk(th, px + 7.0f32, py + 73.0f32, player_views)
         if action.kind == .None && pidx >= 0i32 && pact != .None {
@@ -2063,18 +2063,18 @@ pub fn draw_filter_screen_sdk(
     let well_r: marrow.Rect = marrow.rect(px + 7.0f32, py + 38.0f32, 174.0f32, list_h)
     let inner: marrow.Rect = kit_vanilla.mc_list_well_sdk(th, "laserio.filter.list_well", well_r)
     let content_h: f32 = rows.len().to_f32() * LGS_ROW_H
-    let raw_scroll: f32 = marrow.UiV2.scroll_offset("laserio.filter.list_scroll", well_r, content_h, inner.h, LGS_ROW_H)
+    let raw_scroll: f32 = marrow.Ui.scroll_offset("laserio.filter.list_scroll", well_r, content_h, inner.h, LGS_ROW_H)
     let scroll_y: f32 = if std.f32.is_finite(raw_scroll) && raw_scroll >= 0.0f32 { raw_scroll } else { 0.0f32 }
     let sb_r: marrow.Rect = marrow.rect(px + 183.0f32, py + 38.0f32, 10.0f32, list_h)
     let next_scroll: f32 = kit_vanilla.mc_scrollbar_sdk(th, "laserio.filter.scrollbar", sb_r, inner.h, content_h, scroll_y)
     if std.f32.is_finite(next_scroll) && next_scroll >= 0.0f32 && next_scroll != scroll_y {
-        marrow.UiV2.set_scroll_offset("laserio.filter.list_scroll", next_scroll)
+        marrow.Ui.set_scroll_offset("laserio.filter.list_scroll", next_scroll)
         scroll_y = next_scroll
     }
 
     let dark: bool = lgs_is_dark(th)
     let preview_idx: i32 = view.selected_idx
-    marrow.UiV2.push_clip(inner)
+    marrow.Ui.push_clip(inner)
     let ri: u64 = 0u64
     while ri < rows.len() {
         let ry: f32 = kit_vanilla.snap_px(inner.y + ri.to_f32() * LGS_ROW_H - scroll_y)
@@ -2083,9 +2083,9 @@ pub fn draw_filter_screen_sdk(
             let row: LioFilterListRow = rows[ri]
             let is_sel: bool = view.selected_idx == ri.to_i32()
             let rid: str = if row.is_candidate { "laserio.filter.cand_${ri}" } else { "laserio.filter.row_${ri}" }
-            let inter: marrow.Interaction = marrow.UiV2.sense_ex(rid, marrow.UiRole.Button, row.label, 0.0f32, is_sel, true, rr)
+            let inter: marrow.Interaction = marrow.Ui.sense_ex(rid, marrow.UiRole.Button, row.label, 0.0f32, is_sel, true, rr)
             if inter.hovered {
-                marrow.UiV2.capture_mouse()
+                marrow.Ui.capture_mouse()
                 preview_idx = ri.to_i32()
             }
             if is_sel {
@@ -2119,7 +2119,7 @@ pub fn draw_filter_screen_sdk(
         }
         ri += 1u64
     }
-    marrow.UiV2.pop_clip()
+    marrow.Ui.pop_clip()
 
     if is_nbt {
         let pv_r: marrow.Rect = marrow.rect(px + 7.0f32, py + 118.0f32, 186.0f32, 20.0f32)
@@ -2130,15 +2130,15 @@ pub fn draw_filter_screen_sdk(
         } else {
             "Select tag to preview value"
         }
-        marrow.UiV2.push_clip(marrow.rect(pv_r.x + 2.0f32, pv_r.y + 1.0f32, pv_r.w - 4.0f32, pv_r.h - 2.0f32))
+        marrow.Ui.push_clip(marrow.rect(pv_r.x + 2.0f32, pv_r.y + 1.0f32, pv_r.w - 4.0f32, pv_r.h - 2.0f32))
         lgs_text("laserio.filter.nbt_preview", pv_txt, pv_r.x + 4.0f32, pv_r.y + 6.0f32, 1.0f32, 0xE2E8_F0FFu32, true)
-        marrow.UiV2.pop_clip()
+        marrow.Ui.pop_clip()
     }
 
     // Manual entry input + `+` (Shift++ add-all) / `-` / `Clr`.
     let in_r: marrow.Rect = marrow.rect(px + 7.0f32, py + 141.0f32, 118.0f32, 16.0f32)
     let ph_txt: str = if is_nbt { "key=value" } else { "namespace:tag" }
-    let ed: marrow.InputResult = marrow.UiV2.text_edit("laserio.filter.input", view.input_text, ph_txt, 128u32, in_r, 0u8)
+    let ed: marrow.InputResult = marrow.Ui.text_edit("laserio.filter.input", view.input_text, ph_txt, 128u32, in_r, 0u8)
     if ed.right_clicked {
         view.input_text = ""
         if action.kind == .None {
@@ -2187,8 +2187,8 @@ pub fn draw_connector_screen_sdk(
     th: kit_vanilla.VanillaTheme,
     mut view: LioConnectorSdkView,
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
-    marrow.UiV2.capture_mouse()
+) -> LioGuiSdkAction needs { marrow.Ui } {
+    marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let (px, py): (f32, f32) = lgs_viewport_center(GUI_PANEL_W, GUI_PANEL_H)
     let action: LioGuiSdkAction = LioGuiSdkAction.none()
@@ -2241,9 +2241,9 @@ pub fn draw_connector_screen_sdk(
     lgs_fill_rect(marrow.rect(px + 148.0f32, py + 22.0f32, 19.0f32, 83.0f32), rgb_hi | wr_a.to_u32())
     lgs_fill_rect(marrow.rect(px + 147.0f32, py + 22.0f32, 1.0f32, 83.0f32), LGS_PREVIEW_DIV)
     lgs_border_1px(prev_r, LGS_SWATCH_BORDER)
-    let _: marrow.Interaction = marrow.UiV2.sense_ex("laserio.conn.swatch", marrow.UiRole.Panel, lio_format_rgba_tag(base_rgba), 0.0f32, false, false, prev_r)
+    let _: marrow.Interaction = marrow.Ui.sense_ex("laserio.conn.swatch", marrow.UiRole.Panel, lio_format_rgba_tag(base_rgba), 0.0f32, false, false, prev_r)
 
-    let ed: marrow.InputResult = marrow.UiV2.text_edit("laserio.conn.hex", view.hex_input, "#RRGGBBAA", 16u32, marrow.rect(px + 7.0f32, py + 111.0f32, 74.0f32, 16.0f32), 0u8)
+    let ed: marrow.InputResult = marrow.Ui.text_edit("laserio.conn.hex", view.hex_input, "#RRGGBBAA", 16u32, marrow.rect(px + 7.0f32, py + 111.0f32, 74.0f32, 16.0f32), 0u8)
     if ed.changed || ed.submitted {
         view.hex_input = ed.value.clone()
         if lio_parse_rgba_tag(view.hex_input) is .Some(parsed_rgba) {
@@ -2304,8 +2304,8 @@ pub fn draw_holder_screen_sdk(
     player_views: [marrow.ItemView],
     tooltips: [LioCardTooltipInfo],
     inp: LioGuiInput,
-) -> LioGuiSdkAction needs { marrow.UiV2 } {
-    marrow.UiV2.capture_mouse()
+) -> LioGuiSdkAction needs { marrow.Ui } {
+    marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let (px, py): (f32, f32) = lgs_viewport_center(GUI_PANEL_W, GUI_COMPACT_H)
     let action: LioGuiSdkAction = LioGuiSdkAction.none()
