@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "group": "laserio",
+  "key": {
+    "g": "#c:nuggets/gold",
+    "l": "#c:circuits/basic",
+    "p": "laserio:logic_chip",
+    "q": "#c:gems/quartz",
+    "r": "#c:dusts/redstone"
+  },
+  "pattern": [
+    "rlr",
+    "qpq",
+    "ggg"
+  ],
+  "result": {
+    "count": 1,
+    "id": "laserio:card_chemical"
+  }
+}

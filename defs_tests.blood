@@ -359,6 +359,10 @@ test "build_content_defs encodes MSHP shapes, RENDER_CUTOUT, STATE_FACING_6, and
     assert (b_node.flags & content.BLK_EMITS_REDSTONE) != 0u32
     assert (b_conn.flags & content.BLK_EMITS_REDSTONE) == 0u32
     assert (b_adv.flags & content.BLK_EMITS_REDSTONE) == 0u32
+    assert content.BLK_FACE_CLICKED == (1u32 << 7u32)
+    assert (b_node.flags & content.BLK_FACE_CLICKED) == 0u32
+    assert (b_conn.flags & content.BLK_FACE_CLICKED) != 0u32
+    assert (b_adv.flags & content.BLK_FACE_CLICKED) != 0u32
     assert b_node.state_bits == 0u16
     assert (b_conn.state_bits & content.STATE_FACING_6) != 0u16
     assert (b_conn.state_bits & content.STATE_FACING) != 0u16
@@ -535,4 +539,206 @@ test "build_content_defs has strictly unique sorted block and item hashes" {
         prev_i = r.id_hash
         ii += 1u32
     }
+}
+
+priv fn ldt_dummy_item_def(model_id: u32, tab_id: u32) -> content.ItemDef {
+    content.ItemDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        max_stack: 64u16,
+        durability: 0u32,
+        rarity: content.RARITY_COMMON,
+        category: content.ITEM_PLAIN,
+        attack_dmg: 0.0f32,
+        attack_speed: 0.0f32,
+        mining_speed: 1.0f32,
+        harvest_tier: 0u8,
+        enchantability: 0u16,
+        armor_slot: content.ARMOR_NONE,
+        armor_pts: 0.0f32,
+        toughness: 0.0f32,
+        knockback_res: 0.0f32,
+        energy_cap: 0u64,
+        nutrition: 0u16,
+        saturation: 0.0f32,
+        flags: 0u32,
+        block_id: 0u32,
+        model_id,
+        tab_id,
+    }
+}
+
+priv fn ldt_dummy_tab_def(sort_order: u16) -> content.CreativeTabDef {
+    content.CreativeTabDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        title_off: 0u32,
+        title_len: 0u32,
+        icon_item_id: content.CREATIVE_TAB_ICON_NONE,
+        sort_order,
+        flags: 0u16,
+    }
+}
+
+priv fn ldt_assert_laserio_creative_links(raw: [u8], laserio_item_hashes: [u64]) -> (u32, u32) {
+    let .Ok { value: view } = content.ContentPackView.open(raw) else {
+        assert false
+        return (0u32, 0u32)
+    }
+    let h_tab: u64 = content.id_hash(LASERIO_NS, "main")
+    let h_wrench: u64 = content.id_hash(LASERIO_NS, "laser_wrench")
+
+    let .Some(tab_idx) = content.find_index(raw, content.TBL_CREATIVE_TAB, h_tab) else {
+        assert false
+        return (0u32, 0u32)
+    }
+    let .Some(tab) = content.creative_tab_at(raw, tab_idx) else {
+        assert false
+        return (0u32, 0u32)
+    }
+    assert tab.id_hash == h_tab
+    assert std.bytes.eq(view.read_str(raw, tab.name_off, tab.name_len), "laserio:main")
+    assert std.bytes.eq(view.read_str(raw, tab.title_off, tab.title_len), "itemGroup.laserio")
+
+    let .Some(wrench_idx) = content.find_index(raw, content.TBL_ITEM, h_wrench) else {
+        assert false
+        return (0u32, 0u32)
+    }
+    assert tab.icon_item_id == wrench_idx
+    let .Some(icon_item) = content.item_at(raw, tab.icon_item_id) else {
+        assert false
+        return (0u32, 0u32)
+    }
+    assert icon_item.id_hash == h_wrench
+    assert std.bytes.eq(view.read_str(raw, icon_item.name_off, icon_item.name_len), "laserio:laser_wrench")
+
+    assert laserio_item_hashes.len() == LASERIO_ITEM_COUNT.to_u64()
+    let i: u64 = 0u64
+    while i < laserio_item_hashes.len() {
+        let .Some(it) = content.find_item(raw, laserio_item_hashes[i]) else {
+            assert false
+            return (0u32, 0u32)
+        }
+        assert it.tab_id != content.CREATIVE_TAB_UNASSIGNED
+        assert it.tab_id != content.CREATIVE_TAB_HIDDEN
+        assert it.tab_id == tab_idx
+        let .Some(resolved_tab) = content.creative_tab_at(raw, it.tab_id) else {
+            assert false
+            return (0u32, 0u32)
+        }
+        assert resolved_tab.id_hash == h_tab
+        i += 1u64
+    }
+
+    (tab_idx, wrench_idx)
+}
+
+test "build_content_defs links creative tab icon and all 20 items across MCNT merge" {
+    let mcnt: Vec<u8> = build_content_defs()
+    let raw: [u8] = mcnt.view_of()
+    assert content.verify_digest(raw) is .Ok { .. }
+    assert content.count_of(raw, content.TBL_CREATIVE_TAB) == 1u32
+    assert content.count_of(raw, content.TBL_ITEM) == LASERIO_ITEM_COUNT
+
+    let item_hashes: Vec<u64> = Vec.with_capacity<u64>(LASERIO_ITEM_COUNT.to_u64())
+    let ii: u32 = 0u32
+    while ii < LASERIO_ITEM_COUNT {
+        let .Some(it) = content.item_at(raw, ii) else {
+            assert false
+            return
+        }
+        item_hashes.push(it.id_hash)
+        ii += 1u32
+    }
+
+    let (solo_tab_idx, solo_wrench_idx): (u32, u32) = ldt_assert_laserio_creative_links(raw, item_hashes.view_of())
+    assert solo_tab_idx == 0u32
+
+    // Build a second pack with enough tabs and items that sorted id_hash indices shift
+    // for both `laserio:main` and `laserio:laser_wrench`, plus a hidden internal item.
+    let db: content.ContentPackBuilder = content.ContentPackBuilder.new()
+    let dummy_tabs: [str; 8] = ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7"]
+    let dummy_items: [str; 8] = ["i0", "i1", "i2", "i3", "i4", "i5", "i6", "i7"]
+    let k: u64 = 0u64
+    while k < 8u64 {
+        db.add_item_in_tab("other", dummy_items[k], ldt_dummy_item_def(k.to_u32() + 1u32, content.CREATIVE_TAB_UNASSIGNED), "other", dummy_tabs[k])
+        db.add_creative_tab_with_icon("other", dummy_tabs[k], "itemGroup.other", ldt_dummy_tab_def(k.to_u16()), "other", dummy_items[k])
+        k += 1u64
+    }
+    db.add_item("other", "hidden_icon", ldt_dummy_item_def(99u32, content.CREATIVE_TAB_HIDDEN))
+    let dummy: Vec<u8> = db.finish()
+
+    // Merge in both input orders to verify order-independent id_hash remapping.
+    let order_a: Vec<Vec<u8>> = Vec.new<Vec<u8>>()
+    order_a.push(dummy.clone())
+    order_a.push(mcnt.clone())
+    let .Ok { value: merged_a } = content.merge_content_packs_strict(order_a.view_of()) else {
+        assert false
+        return
+    }
+
+    let order_b: Vec<Vec<u8>> = Vec.new<Vec<u8>>()
+    order_b.push(mcnt)
+    order_b.push(dummy)
+    let .Ok { value: merged_b } = content.merge_content_packs_strict(order_b.view_of()) else {
+        assert false
+        return
+    }
+    assert std.bytes.eq(merged_a.view_of(), merged_b.view_of())
+
+    let mraw: [u8] = merged_a.view_of()
+    assert content.verify_digest(mraw) is .Ok { .. }
+    assert content.count_of(mraw, content.TBL_CREATIVE_TAB) == 9u32
+    assert content.count_of(mraw, content.TBL_ITEM) == LASERIO_ITEM_COUNT + 9u32
+
+    let (merged_tab_idx, merged_wrench_idx): (u32, u32) = ldt_assert_laserio_creative_links(mraw, item_hashes.view_of())
+    assert merged_tab_idx > solo_tab_idx
+    assert merged_wrench_idx > solo_wrench_idx
+
+    // Dummy pack links and hidden sentinel remain intact alongside LaserIO.
+    let j: u64 = 0u64
+    while j < 8u64 {
+        let ht: u64 = content.id_hash("other", dummy_tabs[j])
+        let hi: u64 = content.id_hash("other", dummy_items[j])
+        let .Some(ti) = content.find_index(mraw, content.TBL_CREATIVE_TAB, ht) else { assert false; return }
+        let .Some(ii_idx) = content.find_index(mraw, content.TBL_ITEM, hi) else { assert false; return }
+        let .Some(ct) = content.creative_tab_at(mraw, ti) else { assert false; return }
+        let .Some(it) = content.item_at(mraw, ii_idx) else { assert false; return }
+        assert ct.icon_item_id == ii_idx
+        assert it.tab_id == ti
+        j += 1u64
+    }
+    let .Some(hidden) = content.find_item(mraw, content.id_hash("other", "hidden_icon")) else {
+        assert false
+        return
+    }
+    assert hidden.tab_id == content.CREATIVE_TAB_HIDDEN
+
+    // Connector BLK_FACE_CLICKED flags survive merge and stay clear on laser_node.
+    let .Some(mn) = content.find_block(mraw, content.id_hash(LASERIO_NS, "laser_node")) else { assert false; return }
+    let .Some(mc) = content.find_block(mraw, content.id_hash(LASERIO_NS, "laser_connector")) else { assert false; return }
+    let .Some(ma) = content.find_block(mraw, content.id_hash(LASERIO_NS, "laser_connector_advanced")) else { assert false; return }
+    assert (mn.flags & content.BLK_FACE_CLICKED) == 0u32
+    assert (mc.flags & content.BLK_FACE_CLICKED) != 0u32
+    assert (ma.flags & content.BLK_FACE_CLICKED) != 0u32
+}
+
+test "defs connector BLK_FACE_CLICKED opposite-face attachment matches MSH2 base plate" {
+    // Clicking face F sets `facing = opposite(F)` in MarrowBlock (BLK_FACE_CLICKED) and
+    // `laserio_handle_block_place`. Verify box 2 (the 6x1x6 px base plate) rests flush
+    // against the clicked neighbor block for all 6 faces.
+    let floor_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_UP))[2u64]
+    assert floor_base.min_y == 0i16 && floor_base.max_y == 4i16
+    let ceil_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_DOWN))[2u64]
+    assert ceil_base.min_y == 60i16 && ceil_base.max_y == 64i16
+    let north_wall_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_SOUTH))[2u64]
+    assert north_wall_base.min_z == 0i16 && north_wall_base.max_z == 4i16
+    let south_wall_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_NORTH))[2u64]
+    assert south_wall_base.min_z == 60i16 && south_wall_base.max_z == 64i16
+    let west_wall_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_EAST))[2u64]
+    assert west_wall_base.min_x == 0i16 && west_wall_base.max_x == 4i16
+    let east_wall_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_WEST))[2u64]
+    assert east_wall_base.min_x == 60i16 && east_wall_base.max_x == 64i16
 }
