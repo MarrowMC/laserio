@@ -141,7 +141,7 @@ pub struct LioRenderCache {
     priv line_count: u16,
     priv particle_buf: Vec<u8>,
     priv particle_count: u16,
-    priv wire_builder: gpu.WireframeBuilder,
+    priv wire_builder: marrow.WireframeBuilder,
     priv last_total_units_moved: i64,
     priv last_transfer_time_sec: f32,
     priv has_transfer_seen: bool,
@@ -269,9 +269,9 @@ pub fn LioRenderCache.new() -> LioRenderCache {
         beam_core_count: 0u16,
         line_buf: Vec.filled<marrow.BeamSegment>(LRL_LINE_CHUNK_CAP, lrl_empty_beam()),
         line_count: 0u16,
-        particle_buf: Vec.filled<u8>(LRL_PARTICLE_CHUNK_CAP * gpu.PARTICLE_INSTANCE_BYTES, 0u8),
+        particle_buf: Vec.filled<u8>(LRL_PARTICLE_CHUNK_CAP * marrow.PARTICLE_INSTANCE_BYTES, 0u8),
         particle_count: 0u16,
-        wire_builder: gpu.WireframeBuilder.with_capacity(LRL_WIRE_CAP),
+        wire_builder: marrow.WireframeBuilder.with_capacity(LRL_WIRE_CAP),
         last_total_units_moved: 0i64,
         last_transfer_time_sec: 0.0f32,
         has_transfer_seen: false,
@@ -784,7 +784,7 @@ priv fn lrl_slot_upload_flags(slot: u64) -> u32 {
         || slot == LIO_MESH_SLOT_ADV_CRYSTAL
         || slot == LIO_MESH_SLOT_ADV_HALO
     {
-        gpu.MESH_FLAG_UNSHADED.to_u32()
+        marrow.MESH_FLAG_UNSHADED.to_u32()
     } else {
         0u32
     }
@@ -952,7 +952,7 @@ priv fn lrl_flush_particles(mut cache: LioRenderCache, mut stats: LioRenderStats
     if cnt == 0u64 {
         return
     }
-    let end: u64 = cnt * gpu.PARTICLE_INSTANCE_BYTES
+    let end: u64 = cnt * marrow.PARTICLE_INSTANCE_BYTES
     if marrow.Gpu.particles_draw(LIO_PARTICLE_BLEND_ADDITIVE, cache.particle_buf[0u64..end]) {
         stats.particles_submitted += cnt.to_u32()
     }
@@ -979,7 +979,7 @@ priv fn lrl_push_particle(
         lrl_flush_particles(mut cache, mut stats)
     }
     let idx: u64 = cache.particle_count.to_u64()
-    let off: u64 = idx * gpu.PARTICLE_INSTANCE_BYTES
+    let off: u64 = idx * marrow.PARTICLE_INSTANCE_BYTES
     wire.put_f32_le(mut cache.particle_buf.view_of_mut(), off + 0u64, rx)
     wire.put_f32_le(mut cache.particle_buf.view_of_mut(), off + 4u64, ry)
     wire.put_f32_le(mut cache.particle_buf.view_of_mut(), off + 8u64, rz)
@@ -987,9 +987,9 @@ priv fn lrl_push_particle(
     wire.put_f32_le(mut cache.particle_buf.view_of_mut(), off + 16u64, rot)
     wire.put_u16_le(mut cache.particle_buf.view_of_mut(), off + 20u64, 0u16)
     wire.put_u16_le(mut cache.particle_buf.view_of_mut(), off + 22u64, 0u16)
-    wire.put_u32_le(mut cache.particle_buf.view_of_mut(), off + 24u64, gpu.pack_rgba_le(rgba))
+    wire.put_u32_le(mut cache.particle_buf.view_of_mut(), off + 24u64, marrow.pack_rgba_le(rgba))
     cache.particle_buf[off + 28u64] = emissive
-    cache.particle_buf[off + 29u64] = gpu.PARTICLE_BLEND_ADDITIVE.to_u8()
+    cache.particle_buf[off + 29u64] = marrow.PARTICLE_BLEND_ADDITIVE.to_u8()
     cache.particle_buf[off + 30u64] = 0u8
     cache.particle_buf[off + 31u64] = 0u8
     cache.particle_count = (idx + 1u64).to_u16()
@@ -1014,13 +1014,13 @@ priv fn lrl_make_inst(
         quat,
         scale_yz: [scale, scale],
         uv_rect: LRL_FULL_UV_RECT,
-        rgba_le: gpu.pack_rgba_le(rgba),
+        rgba_le: marrow.pack_rgba_le(rgba),
         light_mat: [LRL_LIGHT_FULL, LRL_LIGHT_FULL, emissive, LRL_AO_FULL],
         meta: [0u16, 0u16, flags, 0u16],
     }
 }
 
-priv fn lrl_to_sdk_beam(g: gpu.BeamSegment) -> marrow.BeamSegment {
+priv fn lrl_to_sdk_beam(g: marrow.BeamSegment) -> marrow.BeamSegment {
     marrow.BeamSegment {
         rel_start: g.rel_start,
         width: g.width,
@@ -1210,10 +1210,10 @@ priv fn lrl_push_dual_beam_bytes(
     if written < BEAM_SEGMENTS_PER_DUAL {
         return false
     }
-    if gpu.read_beam_segment_le(buf, 0u64) is .Some(halo_g) {
+    if marrow.read_beam_segment_le(buf, 0u64) is .Some(halo_g) {
         lrl_push_beam_halo(mut cache, lrl_to_sdk_beam(halo_g), mut stats)
     }
-    if gpu.read_beam_segment_le(buf, gpu.BEAM_SEGMENT_BYTES) is .Some(core_g) {
+    if marrow.read_beam_segment_le(buf, marrow.BEAM_SEGMENT_BYTES) is .Some(core_g) {
         lrl_push_beam_core(mut cache, lrl_to_sdk_beam(core_g), mut stats)
     }
     stats.beam_links_drawn += 1u32
@@ -1815,9 +1815,9 @@ pub fn lio_submit_world_render(
                         if show_plate {
                             let em: u8 = if active {
                                 any_active = true
-                                gpu.encode_hdr_q3_5(2.4f32 + 1.0f32 * core_wave)
+                                marrow.encode_hdr_q3_5(2.4f32 + 1.0f32 * core_wave)
                             } else if enabled {
-                                gpu.encode_hdr_q3_5(0.8f32)
+                                marrow.encode_hdr_q3_5(0.8f32)
                             } else {
                                 0u8
                             }
@@ -1878,9 +1878,9 @@ pub fn lio_submit_world_render(
                     } else {
                         LRL_TINT_NODE_CORE_IDLE
                     }
-                    let core_em: u8 = gpu.encode_hdr_q3_5(1.6f32 + 1.2f32 * core_wave)
+                    let core_em: u8 = marrow.encode_hdr_q3_5(1.6f32 + 1.2f32 * core_wave)
                     let core_inst: marrow.MeshInstance = lrl_make_inst(
-                        cx, cy, cz, core_scale, core_q, core_rgba, core_em, gpu.MESH_FLAG_UNSHADED,
+                        cx, cy, cz, core_scale, core_q, core_rgba, core_em, marrow.MESH_FLAG_UNSHADED,
                     )
                     let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_NODE_CORE, core_inst, mut stats)
                     stats.nodes_drawn += 1u32
@@ -1904,8 +1904,8 @@ pub fn lio_submit_world_render(
                     let cry_scale: f32 = 1.04f32 + 0.12f32 * core_wave
                     let cry_q: [f32; 4] = lio_face_orient_quat(fu.to_u8())
                     let cry_inst: marrow.MeshInstance = lrl_make_inst(
-                        cx, cy, cz, cry_scale, cry_q, cry_rgba, gpu.encode_hdr_q3_5(1.8f32 + 0.7f32 * core_wave),
-                        gpu.MESH_FLAG_UNSHADED,
+                        cx, cy, cz, cry_scale, cry_q, cry_rgba, marrow.encode_hdr_q3_5(1.8f32 + 0.7f32 * core_wave),
+                        marrow.MESH_FLAG_UNSHADED,
                     )
                     let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_CONN_CRYSTAL, cry_inst, mut stats)
                     stats.connectors_drawn += 1u32
@@ -1930,7 +1930,7 @@ pub fn lio_submit_world_render(
                     )
                     let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_ADV_BODY_BASE + fu, obs_inst, mut stats)
                     let gold_inst: marrow.MeshInstance = lrl_make_inst(
-                        bx, by, bz, 1.0f32, id_quat, LRL_TINT_ADV_GOLD, gpu.encode_hdr_q3_5(0.25f32), 0u16,
+                        bx, by, bz, 1.0f32, id_quat, LRL_TINT_ADV_GOLD, marrow.encode_hdr_q3_5(0.25f32), 0u16,
                     )
                     let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_ADV_TRIM_BASE + fu, gold_inst, mut stats)
 
@@ -1941,8 +1941,8 @@ pub fn lio_submit_world_render(
                     }
                     let cry_scale: f32 = if has_partner { adv_cube_scale } else { 1.04f32 + 0.14f32 * adv_wave }
                     let cry_inst: marrow.MeshInstance = lrl_make_inst(
-                        cx, cy, cz, cry_scale, face_q, cry_rgba, gpu.encode_hdr_q3_5(2.0f32 + 1.4f32 * adv_wave),
-                        gpu.MESH_FLAG_UNSHADED,
+                        cx, cy, cz, cry_scale, face_q, cry_rgba, marrow.encode_hdr_q3_5(2.0f32 + 1.4f32 * adv_wave),
+                        marrow.MESH_FLAG_UNSHADED,
                     )
                     let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_ADV_CRYSTAL, cry_inst, mut stats)
 
@@ -1952,7 +1952,7 @@ pub fn lio_submit_world_render(
                     let halo_off: f32 = if has_partner { BEAM_ADV_STUB_LEN.to_f32() * 0.65f32 } else { 0.0f32 }
                     let halo_scale: f32 = if has_partner { 0.92f32 + 0.28f32 * adv_wave } else { 0.72f32 + 0.08f32 * adv_wave }
                     let halo_rgba: u32 = if has_partner { LRL_TINT_ADV_HALO_LINKED } else { LRL_TINT_ADV_HALO_IDLE }
-                    let halo_em: u8 = gpu.encode_hdr_q3_5(if has_partner { 1.8f32 + 1.8f32 * adv_wave } else { 0.6f32 })
+                    let halo_em: u8 = marrow.encode_hdr_q3_5(if has_partner { 1.8f32 + 1.8f32 * adv_wave } else { 0.6f32 })
                     let halo_inst: marrow.MeshInstance = lrl_make_inst(
                         cx + out_dir[0].to_f32() * halo_off,
                         cy + out_dir[1].to_f32() * halo_off,
@@ -1961,7 +1961,7 @@ pub fn lio_submit_world_render(
                         halo_q,
                         halo_rgba,
                         halo_em,
-                        gpu.MESH_FLAG_UNSHADED,
+                        marrow.MESH_FLAG_UNSHADED,
                     )
                     let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_ADV_HALO, halo_inst, mut stats)
 
@@ -1995,8 +1995,8 @@ pub fn lio_submit_world_render(
                         let tip_z: f32 = cz + out_dir[2].to_f32() * BEAM_ADV_STUB_LEN.to_f32()
                         let tip_inst: marrow.MeshInstance = lrl_make_inst(
                             tip_x, tip_y, tip_z, adv_cube_scale, halo_q, cry_rgba,
-                            gpu.encode_hdr_q3_5(2.2f32 + 2.2f32 * adv_wave),
-                            gpu.MESH_FLAG_UNSHADED,
+                            marrow.encode_hdr_q3_5(2.2f32 + 2.2f32 * adv_wave),
+                            marrow.MESH_FLAG_UNSHADED,
                         )
                         let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_ADV_CRYSTAL, tip_inst, mut stats)
 
@@ -2102,7 +2102,7 @@ pub fn lio_submit_world_render(
                                 let seg_a: f32 = math.clamp01(p0 - LRL_PULSE_HALF_SPAN)
                                 let seg_b: f32 = math.clamp01(p0 + LRL_PULSE_HALF_SPAN)
                                 let core_w: f32 = if is_conn { BEAM_CONNECTOR_CORE_WIDTH } else { BEAM_LINK_CORE_WIDTH }
-                                let p_le: u32 = gpu.pack_rgba_le(p_rgb | 0xEEu32)
+                                let p_le: u32 = marrow.pack_rgba_le(p_rgb | 0xEEu32)
                                 lrl_push_beam_core(
                                     mut cache,
                                     marrow.BeamSegment {
@@ -2112,7 +2112,7 @@ pub fn lio_submit_world_render(
                                         glow_or_dash: 3.4f32,
                                         rgba_start: p_le,
                                         rgba_end: p_le,
-                                        uv_flags: [gpu.BEAM_WORLD_WIDTH | gpu.BEAM_ADDITIVE_HDR, 0u16, 256u16, 0u16],
+                                        uv_flags: [marrow.BEAM_WORLD_WIDTH | marrow.BEAM_ADDITIVE_HDR, 0u16, 256u16, 0u16],
                                     },
                                     mut stats,
                                 )
@@ -2147,7 +2147,7 @@ pub fn lio_submit_world_render(
             if LaserWorld.node_at_xyz(st.world, wpos.dim, wpos.x, wpos.y, wpos.z) is .Some(wnid) {
                 if LaserWorld.is_alive(st.world, wnid) && LaserWorld.is_loaded(st.world, wnid) {
                     let is_node: bool = st.world.node_kind[wnid.to_u64()] == node_u8
-                    gpu.WireframeBuilder.begin(mut cache.wire_builder, cam)
+                    marrow.WireframeBuilder.begin(mut cache.wire_builder, cam)
                     emit_wrench_selection_box(
                         mut cache.wire_builder,
                         [wpos.x.to_f64(), wpos.y.to_f64(), wpos.z.to_f64()],
@@ -2156,7 +2156,7 @@ pub fn lio_submit_world_render(
                     let seg_n: u32 = cache.wire_builder.segment_count
                     let si: u32 = 0u32
                     while si < seg_n {
-                        if gpu.read_beam_segment_le(cache.wire_builder.bytes.view_of(), si.to_u64() * gpu.BEAM_SEGMENT_BYTES)
+                        if marrow.read_beam_segment_le(cache.wire_builder.bytes.view_of(), si.to_u64() * marrow.BEAM_SEGMENT_BYTES)
                             is .Some(wseg)
                         {
                             lrl_push_line(mut cache, lrl_to_sdk_beam(wseg), mut stats)
