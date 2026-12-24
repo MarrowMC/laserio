@@ -1,0 +1,914 @@
+namespace laserio
+
+// Targeted `marrow.SimHost` regression tests for Minecraft 26.4.1 gameplay fixes:
+// event cancellation, selected hotbar & offhand, CardHolder hydration/reset/dirty,
+// carried-item preservation & tagged slot clicks, COPY_NODE flag separation,
+// Escape sub-screen back / KEY_E / pending_srv_close ghost GUI, on_world_load Missing
+// reset, 4-domain PortBus registration, stacked filter refusal, and 32x64 UV clamp.
+// Private helpers use the `g264_` prefix to avoid collisions in `namespace laserio`.
+
+priv const G264_HOOK_BLOCK_PLACE: u16 = 20u16
+priv const G264_HOOK_BLOCK_INTERACT: u16 = 22u16
+priv const G264_HOOK_ITEM_ACTION: u16 = 35u16
+
+priv fn g264_ev(
+    hook_id: u16,
+    pid: u32,
+    dim: i32,
+    x: i32,
+    y: i32,
+    z: i32,
+    face: u8,
+    hand: u8,
+    flags: u32,
+    block_hash: u64,
+    item_hash: u64,
+    meta_id: u32,
+) -> marrow.EventContext {
+    let ev: marrow.EventContext = marrow.event_context_empty()
+    ev.hook_id = hook_id
+    ev.player_id = pid
+    ev.dim = dim
+    ev.x = x
+    ev.y = y
+    ev.z = z
+    ev.face = face
+    ev.hand = hand
+    ev.flags = flags
+    ev.block_hash = block_hash
+    ev.item_hash = item_hash
+    ev.meta_id = meta_id
+    ev
+}
+
+priv fn g264_place_node(
+    sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
+    pid: u32,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> u32 {
+    let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_PLACE, pid, 0i32, x, y, z, graph.DIR_UP, 0u8, 0u32, h_node, 0u64, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_block_place()
+        live_state_node_at(0i32, x, y, z) ?? NODE_NONE
+    }
+}
+
+priv fn g264_screen_open(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>) -> bool {
+    std.sync.Shared.with_mutex<marrow.SimState, bool>(sim, |mut s: marrow.SimState| -> bool {
+        s.gui_screen_open
+    })
+}
+
+priv fn g264_ui_tree_len(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>) -> u64 {
+    std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut s: marrow.SimState| -> u64 {
+        s.tree.len()
+    })
+}
+
+priv fn g264_stage_asset(
+    sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
+    path: str,
+    data: [u8],
+) {
+    let v: Vec<u8> = Vec.with_capacity<u8>(data.len())
+    let i: u64 = 0u64
+    while i < data.len() {
+        v.push(data[i])
+        i += 1u64
+    }
+    let h: u64 = marrow.channel_hash(path)
+    std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+        s.assets.insert(h, move v)
+    })
+}
+
+test "gameplay_264_wrench_cloner_holder_cancel_event" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 101u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let na: u32 = g264_place_node(sim, pid, 0i32, 64i32, 0i32)
+    let nb: u32 = g264_place_node(sim, pid, 3i32, 64i32, 0i32)
+    assert na != NODE_NONE && nb != NODE_NONE
+
+    let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
+    let h_wrench: u64 = mod_item_hash(ITEM_LASER_WRENCH)
+    let h_cloner: u64 = mod_item_hash(ITEM_CARD_CLONER)
+    let h_holder: u64 = mod_item_hash(ITEM_CARD_HOLDER)
+    let h_card: u64 = mod_item_hash(ITEM_CARD_ITEM)
+    let h_flt: u64 = mod_item_hash(ITEM_FILTER_BASIC)
+    let h_chest: u64 = content.id_hash("minecraft", "chest")
+
+    // 1. laser_wrench via on_block_interact cancels both bind (node A) and link (node B).
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_INTERACT, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u8, LHK_EV_FLAG_SNEAKING, h_node, h_wrench, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_block_interact()
+        assert live_state_snapshot().bound_wrench_count == 1u32
+    }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_INTERACT, pid, 0i32, 3i32, 64i32, 0i32, graph.DIR_UP, 0u8, 0u32, h_node, h_wrench, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_block_interact()
+        assert live_state_snapshot().link_count == 1u32
+        assert live_state_snapshot().bound_wrench_count == 0u32
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+    }
+    assert marrow.sim_event_cancelled(sim)
+
+    // 2. laser_wrench via on_item_action cancels bind, ignores non-node chest, cancels unlink, and cancels in-air clear.
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_UP, 0u8, LHK_EV_FLAG_SNEAKING, h_node, h_wrench, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 9i32, 64i32, 0i32, graph.DIR_UP, 0u8, 0u32, h_chest, h_wrench, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    assert !marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 3i32, 64i32, 0i32, graph.DIR_UP, 0u8, 0u32, h_node, h_wrench, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        assert live_state_snapshot().link_count == 0u32
+    }
+    assert marrow.sim_event_cancelled(sim)
+
+    // 3. Sneak-interact on a node with a block item does not cancel (placement pass-through).
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_INTERACT, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8, LHK_EV_FLAG_SNEAKING, h_node, h_chest, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_block_interact() }
+    assert !marrow.sim_event_cancelled(sim)
+
+    // 4. card_cloner, card_holder (toggle + open), card_*, and filter_* cancel when handled.
+    provide { marrow.SimHost(sim) } {
+        assert live_state_set_card(na, graph.DIR_NORTH, 0u64, CardConfig.new(CARD_ITEM))
+    }
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_INTERACT, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8, LHK_EV_FLAG_SNEAKING, h_node, h_cloner, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_block_interact() }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8, LHK_EV_FLAG_SNEAKING, h_node, h_cloner, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, LHK_EV_FLAG_SNEAKING, 0u64, h_holder, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, h_holder, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, h_card, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } { on_item_action() }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, h_flt, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        reset_live_state()
+    }
+    assert marrow.sim_event_cancelled(sim)
+}
+
+test "gameplay_264_selected_hotbar_slot3_and_offhand" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 102u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+        // Decoy card in slot 0 and target card in slot 3.
+        assert marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_ITEM, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+        assert marrow.WorldWrite.set_player_slot(pid, 3u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_ITEM, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+    }
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 3u32)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, mod_item_hash(ITEM_CARD_ITEM), 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CARD
+    }
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.card.mode")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        on_server_tick()
+        let s0: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, 0u16)
+        let s3: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, 3u16)
+        assert (s0.aux_val & 0xFFFF_FFFFu64) == 0u64
+        assert (s3.aux_val & 0xFFFF_FFFFu64) != 0u64
+    }
+
+    // Wrench tracking follows player_selected_slot on slot 3 vs slot 1.
+    provide { marrow.SimHost(sim) } {
+        assert marrow.WorldWrite.set_player_slot(pid, 3u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_LASER_WRENCH, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+        on_client_tick()
+        assert live_state_holding_wrench()
+    }
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 1u32)
+    provide { marrow.SimHost(sim) } {
+        on_client_tick()
+        assert !live_state_holding_wrench()
+    }
+
+    // Offhand filter edit (ev.hand == 1) writes back to slot 40, not selected slot 1.
+    provide { marrow.SimHost(sim) } {
+        assert marrow.WorldWrite.set_player_slot(pid, LASERIO_PLAYER_OFFHAND_SLOT, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_FILTER_BASIC, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+    }
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 1u8, 0u32, 0u64, mod_item_hash(ITEM_FILTER_BASIC), 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_FILTER
+    }
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.filter.allow")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        on_server_tick()
+        let off: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, LASERIO_PLAYER_OFFHAND_SLOT)
+        assert (off.aux_val & 0xFFFF_FFFFu64) != 0u64
+        reset_live_state()
+    }
+}
+
+test "gameplay_264_card_holder_hydration_empty_reset_and_dirty" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 103u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let nid: u32 = g264_place_node(sim, pid, 0i32, 64i32, 0i32)
+    assert nid != NODE_NONE
+
+    // Encode a populated CardHolder into slot 2 and a brand-new empty CardHolder into slot 4.
+    let holder_mid: u32 = provide { marrow.SimHost(sim) } {
+        assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, CardConfig.new(CARD_ITEM))
+        match lhk_acquire_live_state() {
+            .Busy => 0u32,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                let cfg: CardConfig = CardConfig.new(CARD_ITEM)
+                cfg.channel = 9u8
+                let raw_cm: u32 = encode_card_component(mut st.meta, cfg, st.world.filters) ?? component.META_ID_EMPTY
+                let cm: u32 = lhk_rekey_one_meta_id(mut st, raw_cm) ?? raw_cm
+                let h: CardHolder = CardHolder.new()
+                assert CardHolder.deposit(mut h, ITEM_CARD_ITEM, 5u8, cm.to_u64()) == 5u8
+                let mids: [u32; 15] = [component.META_ID_EMPTY; 15]
+                mids[0u64] = cm
+                let hd: HolderItemData = HolderItemData {
+                    holder: move h,
+                    slot_meta_ids: mids,
+                    uuid_lo: 11u64,
+                    uuid_hi: 22u64,
+                }
+                let raw_hm: u32 = encode_holder_component(mut st.meta, hd) ?? component.META_ID_EMPTY
+                let hm: u32 = lhk_rekey_one_meta_id(mut st, raw_hm) ?? raw_hm
+                lhk_release_live_state(handle, persisted, move st)
+                hm
+            }
+        }
+    }
+    assert holder_mid != component.META_ID_EMPTY
+    provide { marrow.SimHost(sim) } {
+        assert marrow.WorldWrite.set_player_slot(pid, 2u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_HOLDER, holder_mid), amount: 1i64, aux_val: holder_mid.to_u64(),
+        })
+        assert marrow.WorldWrite.set_player_slot(pid, 4u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_HOLDER, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+    }
+
+    // 1. Opening NodeScreen binds and hydrates the docked CardHolder in slot 2 without marking dirty.
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 2u32)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_INTERACT, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8, 0u32, mod_block_hash(BLK_LASER_NODE), 0u64, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_block_interact()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.holder_docked
+                assert st.holder_slot == 2u16
+                assert !st.holder_dirty
+                assert st.holder.slots[0u64].item_id == ITEM_CARD_ITEM
+                assert st.holder.slots[0u64].count == 5u8
+                assert st.holder_card_configs[0u64].channel == 9u8
+                assert lhk_open_card_screen_live(mut st, false, nid, graph.DIR_NORTH, 0u8, 1u8, pid)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+
+    // 2. Editing a node card must NOT set holder_dirty or overwrite slot 2.
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.card.mode")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert !st.holder_dirty
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        on_server_tick()
+        let h2: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, 2u16)
+        assert (h2.aux_val & 0xFFFF_FFFFu64).to_u32() == holder_mid
+    }
+
+    // 3. Opening the empty CardHolder in slot 4 resets st.holder instead of cloning slot 2's 5 cards.
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 4u32)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, mod_item_hash(ITEM_CARD_HOLDER), 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.active_screen_kind == LIVE_SCREEN_HOLDER
+                assert st.holder_slot == 4u16
+                assert st.holder.slots[0u64].count == 0u8
+                assert st.holder.slots[0u64].item_id == 0u32
+                assert CardConfig.is_empty(st.holder_card_configs[0u64])
+                assert st.holder_uuid_lo == 0u64 && st.holder_uuid_hi == 0u64
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        reset_live_state()
+    }
+}
+
+test "gameplay_264_carried_preserved_and_slot_clicks_tagged" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 104u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let nid: u32 = g264_place_node(sim, pid, 0i32, 64i32, 0i32)
+    assert nid != NODE_NONE
+
+    // 1. Carried stack survives face tab switch and CardScreen open, and refunds on ConnectorScreen.
+    let h_oc: u64 = mod_item_hash(ITEM_OVERCLOCKER_NODE)
+    provide { marrow.SimHost(sim) } {
+        assert live_state_set_card(nid, graph.DIR_EAST, 0u64, CardConfig.new(CARD_ITEM))
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_NORTH, pid)
+                let s_opt: Option<storage.ContainerSession> = std.mem.replace<Option<storage.ContainerSession>>(mut st.active_session, .None)
+                if s_opt is .Some(sess) {
+                    sess.carried = storage.SlotStack.new(h_oc, 3i32, 64i32, 0u32)
+                    st.active_session = .Some(move sess)
+                }
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_EAST, pid)
+                if st.active_session is .Some(s1) {
+                    assert s1.carried.item_hash == h_oc && s1.carried.count == 3i32
+                } else {
+                    assert false
+                }
+                assert lhk_open_card_screen_live(mut st, false, nid, graph.DIR_EAST, 0u8, 1u8, pid)
+                if st.active_session is .Some(s2) {
+                    assert s2.carried.item_hash == h_oc && s2.carried.count == 3i32
+                } else {
+                    assert false
+                }
+                lhk_open_connector_screen_live(mut st, nid, true, pid)
+                assert st.active_session.is_none()
+                assert st.pending_carried_refunds.len() == 1u64
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        on_server_tick()
+        let refunded: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, 0u16)
+        assert !marrow.stack_handle_is_empty(refunded) && refunded.amount == 3i64
+        assert laserio_item_id_from_resource_key(refunded.key) == .Some(ITEM_OVERCLOCKER_NODE)
+    }
+
+    // 2. Queued slot click on NORTH is dropped after switching to EAST before on_server_tick.
+    provide { marrow.SimHost(sim) } {
+        assert marrow.WorldWrite.set_player_slot(pid, 1u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_FLUID, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_NORTH, pid)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_slot_action(sim, "inv_28", marrow.SlotAction.QuickMove)
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.node.tab_5")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        assert live_state_snapshot().active_face == graph.DIR_EAST
+        on_server_tick()
+        assert CardConfig.is_empty(live_state_get_card(nid, graph.DIR_NORTH, 0u64))
+        assert CardConfig.is_empty(live_state_get_card(nid, graph.DIR_EAST, 1u64))
+        let still_there: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, 1u16)
+        assert !marrow.stack_handle_is_empty(still_there) && still_there.amount == 1i64
+        reset_live_state()
+    }
+}
+
+test "gameplay_264_copy_node_flag_no_creative_collision" {
+    assert (LHK_EV_FLAG_COPY_NODE & LHK_EV_FLAG_CREATIVE) == 0u32
+    assert (LHK_EV_FLAG_COPY_NODE & 0x3Fu32) == 0u32
+
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 105u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let nid: u32 = g264_place_node(sim, pid, 0i32, 64i32, 0i32)
+    let h_node: u64 = mod_block_hash(BLK_LASER_NODE)
+    let h_cloner: u64 = mod_item_hash(ITEM_CARD_CLONER)
+    provide { marrow.SimHost(sim) } {
+        let c: CardConfig = CardConfig.new(CARD_ITEM)
+        c.mode = MODE_EXTRACT
+        c.channel = 4u8
+        assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, c)
+    }
+
+    // Creative-mode sneak-right-click must copy the single card, NOT the whole node.
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8,
+        LHK_EV_FLAG_SNEAKING | LHK_EV_FLAG_CREATIVE, h_node, h_cloner, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.cloner.has_card
+                assert !st.cloner.has_node
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+
+    // Explicit LHK_EV_FLAG_COPY_NODE copies the whole node.
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8,
+        LHK_EV_FLAG_SNEAKING | LHK_EV_FLAG_COPY_NODE, h_node, h_cloner, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.cloner.has_node
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        reset_live_state()
+    }
+}
+
+test "gameplay_264_escape_subscreen_back_key_e_and_ghost_gui" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 106u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let nid: u32 = g264_place_node(sim, pid, 0i32, 64i32, 0i32)
+    assert nid != NODE_NONE
+
+    // 1. Card opened from docked holder inside NodeScreen: `<--` back button returns to NodeScreen.
+    provide { marrow.SimHost(sim) } {
+        assert live_state_deposit_holder(ITEM_CARD_ITEM, 1u8) == 1u8
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_NORTH, pid)
+                assert lhk_open_card_screen_live(mut st, true, nid, graph.DIR_NORTH, 0u8, 1u8, pid)
+                assert st.prev_screen_kind == LIVE_SCREEN_NODE
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_set_gui_screen(sim, true, SCREEN_ID_NODE)
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.card.back")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
+    }
+
+    // 2. Escape steps Filter -> Card -> Node -> close (only closing host screen on outermost).
+    provide { marrow.SimHost(sim) } {
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                let fid: u32 = FilterPool.insert(mut st.world.filters, FilterDef.new(FILTER_TAG))
+                let cfg: CardConfig = CardConfig.new(CARD_ITEM)
+                cfg.filter_id = fid
+                st.holder_card_configs[0u64] = cfg
+                assert lhk_open_card_screen_live(mut st, true, nid, graph.DIR_NORTH, 0u8, 1u8, pid)
+                assert lhk_open_filter_screen_live(mut st, fid, FILTER_TAG, true, pid)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
+    provide { marrow.SimHost(sim) } {
+        on_input()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CARD
+    }
+    assert marrow.sim_event_cancelled(sim) && g264_screen_open(sim)
+
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
+    provide { marrow.SimHost(sim) } {
+        on_input()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
+    }
+    assert marrow.sim_event_cancelled(sim) && g264_screen_open(sim)
+
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
+    provide { marrow.SimHost(sim) } {
+        on_input()
+    }
+    assert marrow.sim_event_cancelled(sim) && !g264_screen_open(sim)
+
+    // While pending_srv_close is true, on_hud_2d returns early (no ghost GUI).
+    marrow.sim_advance_frame(sim)
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
+    assert g264_ui_tree_len(sim) == 0u64
+
+    provide { marrow.SimHost(sim) } {
+        on_server_tick()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+    }
+
+    // 3. Holder -> Card -> Escape -> Holder.
+    provide { marrow.SimHost(sim) } {
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                lhk_open_holder_screen_live(mut st, pid)
+                assert lhk_open_card_screen_live(mut st, true, NODE_NONE, graph.DIR_NORTH, 0u8, 1u8, pid)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_set_gui_screen(sim, true, SCREEN_ID_HOLDER)
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
+    provide { marrow.SimHost(sim) } {
+        on_input()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_HOLDER
+    }
+    assert marrow.sim_event_cancelled(sim) && g264_screen_open(sim)
+
+    // 4. KEY_E is ignored while FilterTag text input is focused, and closes once unfocused.
+    provide { marrow.SimHost(sim) } {
+        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_TAG, pid)
+    }
+    marrow.sim_set_gui_screen(sim, true, SCREEN_ID_FILTER)
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.filter.input")
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
+
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_tap_key(sim, marrow.KEY_E)
+    provide { marrow.SimHost(sim) } { on_input() }
+    assert !marrow.sim_event_cancelled(sim) && g264_screen_open(sim)
+
+    std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+        s.focused_id = ""
+    })
+    marrow.sim_advance_frame(sim)
+    provide { marrow.SimHost(sim) } { on_hud_2d() }
+
+    marrow.sim_advance_frame(sim)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_tap_key(sim, marrow.KEY_E)
+    provide { marrow.SimHost(sim) } { on_input() }
+    assert marrow.sim_event_cancelled(sim) && !g264_screen_open(sim)
+
+    // 5. Reopening a screen before on_server_tick clears pending_srv_close so it stays open.
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_BLOCK_INTERACT, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u8, 0u32, mod_block_hash(BLK_LASER_NODE), 0u64, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_block_interact()
+        on_server_tick()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
+        reset_live_state()
+    }
+}
+
+test "gameplay_264_world_load_missing_resets_state" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 107u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let na: u32 = g264_place_node(sim, pid, 0i32, 64i32, 0i32)
+    let nb: u32 = g264_place_node(sim, pid, 2i32, 64i32, 0i32)
+    assert na != NODE_NONE && nb != NODE_NONE
+
+    provide { marrow.SimHost(sim) } {
+        assert live_state_deposit_holder(ITEM_CARD_ENERGY, 2u8) == 2u8
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                let wr: LaserWrench = LaserWrench.new()
+                let _ = wrench_bind(mut wr, st.world, 0i32, graph.pack_pos(0i32, 64i32, 0i32), false)
+                let _ = wrench_link(wr, mut st.world, 0i32, graph.pack_pos(2i32, 64i32, 0i32))
+                lhk_store_wrench(mut st.wrenches, pid, wr)
+                st.pending_drops.push(LhkPendingDrop {
+                    dim: 0i32, x: 0.0f64, y: 64.0f64, z: 0.0f64,
+                    stack: resource.stack_new(mod_item_resource_key(ITEM_CARD_ITEM, 0u32), 1i64),
+                })
+                assert lhk_open_node_screen_live(mut st, na, graph.DIR_NORTH, pid)
+                st.dirty = true
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        let _: bool = marrow.WorldWrite.open_screen(pid, SCREEN_ID_NODE.to_u16(), 0i32, 0i32, 64i32, 0i32)
+        // No save blob exists -> LhkLoadStatus.Missing must reset all prior world state.
+        on_world_load()
+        let sn: LaserLiveSnapshot = live_state_snapshot()
+        assert sn.node_count == 0u32
+        assert sn.link_count == 0u32
+        assert sn.bound_wrench_count == 0u32
+        assert sn.active_screen_kind == LIVE_SCREEN_NONE
+        assert !sn.has_active_session
+        assert !sn.dirty
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.holder.slots[0u64].count == 0u8
+                assert st.pending_drops.len() == 0u64
+                assert !st.load_failed
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        reset_live_state()
+    }
+    assert !g264_screen_open(sim)
+}
+
+test "gameplay_264_portbus_all_four_domains_registered" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 108u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let nid: u32 = g264_place_node(sim, pid, 10i32, 64i32, 10i32)
+    assert nid != NODE_NONE
+
+    provide { marrow.SimHost(sim) } {
+        let ci: CardConfig = CardConfig.new(CARD_ITEM)
+        ci.mode = MODE_EXTRACT
+        assert live_state_set_card(nid, graph.DIR_NORTH, 0u64, ci)
+
+        let cf: CardConfig = CardConfig.new(CARD_FLUID)
+        cf.mode = MODE_INSERT
+        assert live_state_set_card(nid, graph.DIR_SOUTH, 0u64, cf)
+
+        let cc_e: CardConfig = CardConfig.new(CARD_CHEMICAL)
+        cc_e.mode = MODE_EXTRACT
+        let cc_i: CardConfig = CardConfig.new(CARD_CHEMICAL)
+        cc_i.mode = MODE_INSERT
+        assert live_state_set_card(nid, graph.DIR_WEST, 0u64, cc_e)
+        assert live_state_set_card(nid, graph.DIR_WEST, 1u64, cc_i)
+
+        let ce: CardConfig = CardConfig.new(CARD_ENERGY)
+        ce.mode = MODE_EXTRACT
+        ce.extract_amt = 4000i64
+        assert live_state_set_card(nid, graph.DIR_EAST, 0u64, ce)
+
+        assert live_state_set_card(nid, graph.DIR_UP, 0u64, CardConfig.new(CARD_REDSTONE))
+
+        let ci_off: CardConfig = CardConfig.new(CARD_ITEM)
+        ci_off.rs_mode = RS_MODE_HIGH
+        ci_off.enabled = 0u8
+        assert live_state_set_card(nid, graph.DIR_DOWN, 0u64, ci_off)
+
+        on_server_tick()
+
+        let pv_i: marrow.PortView = marrow.WorldRead.port_query_neighbor(0i32, 10i32, 64i32, 9i32, graph.DIR_SOUTH, marrow.PORT_DOMAIN_ITEM)
+        assert pv_i.present && pv_i.access == marrow.PORT_ACCESS_INSERT && pv_i.capacity == 0i64
+        // Zero-capacity ITEM endpoint must not trap pushed stacks.
+        assert marrow.WorldWrite.port_insert(0i32, 10i32, 64i32, 10i32, graph.DIR_NORTH, marrow.PORT_DOMAIN_ITEM, content.id_hash("minecraft", "iron_ingot"), 0u32, 8i64, false) == 0i64
+
+        let pv_f: marrow.PortView = marrow.WorldRead.port_query_neighbor(0i32, 10i32, 64i32, 11i32, graph.DIR_NORTH, marrow.PORT_DOMAIN_FLUID)
+        assert pv_f.present && pv_f.access == marrow.PORT_ACCESS_EXTRACT && pv_f.capacity == 0i64
+
+        let pv_c: marrow.PortView = marrow.WorldRead.port_query_neighbor(0i32, 9i32, 64i32, 10i32, graph.DIR_EAST, marrow.PORT_DOMAIN_CHEMICAL)
+        assert pv_c.present && pv_c.access == marrow.PORT_ACCESS_BOTH && pv_c.capacity == 0i64
+
+        let pv_e: marrow.PortView = marrow.WorldRead.port_query_neighbor(0i32, 11i32, 64i32, 10i32, graph.DIR_WEST, marrow.PORT_DOMAIN_ENERGY)
+        assert pv_e.present && pv_e.access == marrow.PORT_ACCESS_INSERT && pv_e.capacity == 4000i64
+
+        assert !marrow.WorldRead.port_query_neighbor(0i32, 10i32, 65i32, 10i32, graph.DIR_DOWN, marrow.PORT_DOMAIN_ITEM).present
+        assert !marrow.WorldRead.port_query_neighbor(0i32, 10i32, 63i32, 10i32, graph.DIR_UP, marrow.PORT_DOMAIN_ITEM).present
+
+        // Wrench-disabling NORTH unregisters its ITEM endpoint on the next server tick.
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert LaserWorld.set_face_wrench_disabled(mut st.world, nid, graph.DIR_NORTH, true)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        on_server_tick()
+        assert !marrow.WorldRead.port_query_neighbor(0i32, 10i32, 64i32, 9i32, graph.DIR_SOUTH, marrow.PORT_DOMAIN_ITEM).present
+        reset_live_state()
+    }
+}
+
+test "gameplay_264_stacked_filter_refused" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 109u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+        assert marrow.WorldWrite.set_player_slot(pid, 3u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_FILTER_BASIC, 0u32), amount: 4i64, aux_val: 0u64,
+        })
+    }
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 3u32)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, mod_item_hash(ITEM_FILTER_BASIC), 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+    }
+    assert !g264_screen_open(sim) && !marrow.sim_event_cancelled(sim)
+
+    // Single filter (amount == 1) opens and binds slot 3.
+    provide { marrow.SimHost(sim) } {
+        assert marrow.WorldWrite.set_player_slot(pid, 3u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_FILTER_BASIC, 0u32), amount: 1i64, aux_val: 0u64,
+        })
+        on_item_action()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_FILTER
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.held_edit_kind == LHK_HELD_FILTER && st.held_edit_slot == 3u16
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        reset_live_state()
+    }
+    assert g264_screen_open(sim) && marrow.sim_event_cancelled(sim)
+}
+
+test "gameplay_264_laser_node_32x64_uv_clamp" {
+    let rgba: [u8; 64] = [255u8; 64]
+    let png: Vec<u8> = image.encode_png_rgba8(4u32, 4u32, rgba, false)
+    let want: [u16; 4] = [
+        lrl_f32_to_unorm16(32.0f32 / 256.0f32),
+        lrl_f32_to_unorm16(64.0f32 / 256.0f32),
+        lrl_f32_to_unorm16(64.0f32 / 256.0f32),
+        lrl_f32_to_unorm16(96.0f32 / 256.0f32),
+    ]
+
+    // 1. x/y/w/h branch with 32x64 laser_node.png.
+    let sim1 = marrow.sim_new()
+    defer marrow.sim_close(move sim1)
+    let mf1: str = "{\"width\":256,\"height\":256,\"asset\":\"marrow/laserio/atlas_main.png\",\"sprites\":[{\"path\":\"assets/laserio/textures/block/laser_node.png\",\"x\":32,\"y\":64,\"w\":32,\"h\":64}]}"
+    g264_stage_asset(sim1, LIO_MOD_ATLAS_MANIFEST_PATH, mf1)
+    g264_stage_asset(sim1, "marrow/laserio/atlas_main.png", png.view_of())
+    let c1: LioRenderCache = LioRenderCache.new()
+    provide { marrow.SimHost(sim1) } {
+        assert lio_sync_render_atlas_from_assets(mut c1)
+        assert c1.has_uv_node && c1.uv_node == want
+        LioRenderCache.release_gpu_handles(mut c1)
+    }
+
+    // 2. u0..v1 branch with explicit w=32, h=64.
+    let sim2 = marrow.sim_new()
+    defer marrow.sim_close(move sim2)
+    let mf2: str = "{\"width\":256,\"height\":256,\"asset\":\"marrow/laserio/atlas_main.png\",\"sprites\":[{\"path\":\"assets/laserio/textures/block/laser_node.png\",\"u0\":0.125,\"v0\":0.25,\"u1\":0.25,\"v1\":0.5,\"w\":32,\"h\":64}]}"
+    g264_stage_asset(sim2, LIO_MOD_ATLAS_MANIFEST_PATH, mf2)
+    g264_stage_asset(sim2, "marrow/laserio/atlas_main.png", png.view_of())
+    let c2: LioRenderCache = LioRenderCache.new()
+    provide { marrow.SimHost(sim2) } {
+        assert lio_sync_render_atlas_from_assets(mut c2)
+        assert c2.has_uv_node && c2.uv_node == want
+        LioRenderCache.release_gpu_handles(mut c2)
+    }
+
+    // 3. u0..v1 branch without w/h (derives 32x64 aspect from page dimensions).
+    let sim3 = marrow.sim_new()
+    defer marrow.sim_close(move sim3)
+    let mf3: str = "{\"width\":256,\"height\":256,\"asset\":\"marrow/laserio/atlas_main.png\",\"sprites\":[{\"path\":\"assets/laserio/textures/block/laser_node.png\",\"u0\":0.125,\"v0\":0.25,\"u1\":0.25,\"v1\":0.5}]}"
+    g264_stage_asset(sim3, LIO_MOD_ATLAS_MANIFEST_PATH, mf3)
+    g264_stage_asset(sim3, "marrow/laserio/atlas_main.png", png.view_of())
+    let c3: LioRenderCache = LioRenderCache.new()
+    provide { marrow.SimHost(sim3) } {
+        assert lio_sync_render_atlas_from_assets(mut c3)
+        assert c3.has_uv_node && c3.uv_node == want
+        LioRenderCache.release_gpu_handles(mut c3)
+    }
+}

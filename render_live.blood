@@ -94,9 +94,6 @@ priv const LRL_LIGHT_FULL: u8 = 240u8
 priv const LRL_AO_FULL: u8 = 255u8
 
 // Canonical opaque `0xRRGGBBAA` tints matching `defs.blood` and LaserIO block palettes.
-priv const LRL_TINT_NODE_FRAME: u32 = 0x5A5E_66FFu32
-priv const LRL_TINT_CONN_BODY: u32 = 0x6E73_7CFFu32
-priv const LRL_TINT_ADV_OBSIDIAN: u32 = 0x241B_35FFu32
 priv const LRL_TINT_ADV_GOLD: u32 = 0xD4AF_37FFu32
 priv const LRL_TINT_ADV_ENDER: u32 = 0x2CE6_D8FFu32
 priv const LRL_TINT_ADV_HALO_LINKED: u32 = 0x9E64_FFFFu32
@@ -1388,11 +1385,27 @@ priv fn lrl_apply_sprite_obj(
         let v0_o: Option<f32> = lrl_opt_f32_field(el, "v0")?
         let u1_o: Option<f32> = lrl_opt_f32_field(el, "u1")?
         let v1_o: Option<f32> = lrl_opt_f32_field(el, "v1")?
+        let is_anim_node: bool = path == LRL_TEX_NODE || path == LRL_TEX_NODE_ANIM
         if u0_o is .Some(u0) && v0_o is .Some(v0) && u1_o is .Some(u1) && v1_o is .Some(v1) {
             if !lrl_valid_uv_unit(u0, v0, u1, v1) {
                 return
             }
-            .Some((move path, pidx, lrl_uv_to_unorm16_rect(u0, v0, u1, v1)))
+            // Clamp vertically stacked animated laser_node sheets (for example 32x64) to frame 0.
+            let use_v1: f32 = v1
+            if is_anim_node {
+                let w_o: Option<u64> = el.opt_u64("w")?
+                let h_o: Option<u64> = el.opt_u64("h")?
+                if w_o is .Some(wv) && h_o is .Some(hv) && wv > 0u64 && hv > wv {
+                    use_v1 = v0 + (v1 - v0) * (wv.to_f32() / hv.to_f32())
+                } else if pidx < page_dims.len() && page_dims[pidx].0 > 0u32 && page_dims[pidx].1 > 0u32 {
+                    let pw: f32 = (u1 - u0) * page_dims[pidx].0.to_f32()
+                    let ph: f32 = (v1 - v0) * page_dims[pidx].1.to_f32()
+                    if pw > 0.0f32 && ph > pw {
+                        use_v1 = v0 + (v1 - v0) * (pw / ph)
+                    }
+                }
+            }
+            .Some((move path, pidx, lrl_uv_to_unorm16_rect(u0, v0, u1, use_v1)))
         } else {
             let .Some(xv) = el.opt_u64("x")? else { return }
             let .Some(yv) = el.opt_u64("y")? else { return }
@@ -1411,7 +1424,7 @@ priv fn lrl_apply_sprite_obj(
             if yv > dims.1.to_u64() || hv > dims.1.to_u64() - yv {
                 return
             }
-            let use_h: u32 = if path == LRL_TEX_NODE_ANIM && hv > wv { wv.to_u32() } else { hv.to_u32() }
+            let use_h: u32 = if is_anim_node && hv > wv { wv.to_u32() } else { hv.to_u32() }
             let suv: mesh.SpriteUv = mesh.SpriteUv.from_px(xv.to_u32(), yv.to_u32(), wv.to_u32(), use_h, dims.0, dims.1)
             .Some((move path, pidx, lrl_uv_to_unorm16_rect(suv.u0, suv.v0, suv.u1, suv.v1)))
         }
@@ -1855,15 +1868,8 @@ pub fn lio_submit_world_render(
                         }
                         f += 1u8
                     }
-                    let frame_rgba: u32 = if cache.atlas_tex_id != 0u32 && cache.has_uv_node {
-                        0xFFFF_FFFFu32
-                    } else {
-                        LRL_TINT_NODE_FRAME
-                    }
-                    let frame_inst: marrow.MeshInstance = lrl_make_inst(
-                        bx, by, bz, 1.0f32, id_quat, frame_rgba, 0u8, 0u16,
-                    )
-                    let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_NODE_FRAME, frame_inst, mut stats)
+                    // Static open-cage frame is rendered by vanilla's baked Blockbench model;
+                    // emit only dynamic overlays here to avoid z-fighting and double-drawing.
                     // Keep the axis-aligned 6x6x6 core pulsing cleanly inside the [4..12] inner bevel cage.
                     let core_scale: f32 = if any_active || recent_global_xfer {
                         0.94f32 + 0.06f32 * core_wave
@@ -1887,15 +1893,7 @@ pub fn lio_submit_world_render(
                 } else if kind == conn_u8 {
                     let facing: u8 = LaserWorld.node_facing(st.world, nid)
                     let fu: u64 = if facing < 6u8 { facing.to_u64() } else { mesh.FACE_NORTH.to_u64() }
-                    let body_rgba: u32 = if cache.atlas_tex_id != 0u32 && cache.has_uv_connector {
-                        0xFFFF_FFFFu32
-                    } else {
-                        LRL_TINT_CONN_BODY
-                    }
-                    let body_inst: marrow.MeshInstance = lrl_make_inst(
-                        bx, by, bz, 1.0f32, id_quat, body_rgba, 0u8, 0u16,
-                    )
-                    let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_CONN_BODY_BASE + fu, body_inst, mut stats)
+                    // Static connector body is rendered by vanilla's baked Blockbench model.
                     let cry_rgba: u32 = if st.world.node_color_rgba[nu] != DEFAULT_LASER_COLOR_RGBA {
                         (st.world.node_color_rgba[nu] & 0xFFFF_FF00u32) | 0xFFu32
                     } else {
@@ -1920,15 +1918,7 @@ pub fn lio_submit_world_render(
                         && LaserWorld.is_alive(st.world, partner)
                         && st.world.grid.node_dim[partner.to_u64()] != dim
 
-                    let obs_rgba: u32 = if cache.atlas_tex_id != 0u32 && cache.has_uv_connector_adv {
-                        0xFFFF_FFFFu32
-                    } else {
-                        LRL_TINT_ADV_OBSIDIAN
-                    }
-                    let obs_inst: marrow.MeshInstance = lrl_make_inst(
-                        bx, by, bz, 1.0f32, id_quat, obs_rgba, 0u8, 0u16,
-                    )
-                    let _: bool = lrl_push_inst(mut cache, LIO_MESH_SLOT_ADV_BODY_BASE + fu, obs_inst, mut stats)
+                    // Static advanced connector body is rendered by vanilla's baked Blockbench model.
                     let gold_inst: marrow.MeshInstance = lrl_make_inst(
                         bx, by, bz, 1.0f32, id_quat, LRL_TINT_ADV_GOLD, marrow.encode_hdr_q3_5(0.25f32), 0u16,
                     )

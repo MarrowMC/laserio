@@ -780,6 +780,7 @@ test "gui_sdk_world_render_calls_lio_submit_with_camera_wrench_and_partial_tick"
     assert rel_x_ok
 
     // Move wrench to selected hotbar slot 2 -> still held; clear -> not held.
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 2u32)
     provide { marrow.SimHost(sim) } {
         let _ = marrow.WorldWrite.set_player_slot(pid, LASERIO_PLAYER_OFFHAND_SLOT, marrow.stack_handle_empty())
         let _ = marrow.WorldWrite.set_player_slot(pid, 2u16, marrow.StackHandle {
@@ -845,6 +846,7 @@ test "gui_sdk_player_inv_transfer_and_live_slot_move_no_dupes_no_voids" {
     marrow.sim_set_slot_action(sim, "inv_27", marrow.SlotAction.QuickMove)
     provide { marrow.SimHost(sim) } {
         on_hud_2d()
+        on_server_tick()
         assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(pid, 0u16))
         assert live_state_get_card(nid, graph.DIR_NORTH, 0u64).kind == CARD_ITEM
     }
@@ -852,6 +854,7 @@ test "gui_sdk_player_inv_transfer_and_live_slot_move_no_dupes_no_voids" {
     marrow.sim_set_slot_action(sim, "laserio.node.card_0", marrow.SlotAction.QuickMove)
     provide { marrow.SimHost(sim) } {
         on_hud_2d()
+        on_server_tick()
         assert CardConfig.is_empty(live_state_get_card(nid, graph.DIR_NORTH, 0u64))
         let total: i64 = 0i64
         let sl: u16 = 0u16
@@ -1278,7 +1281,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
     // 4. FilterScreen: backdrop first, disabled Allow sprite gets disabled tint with no fallback text.
     let fv: LioFilterSdkView = LioFilterSdkView {
         filter_kind: FILTER_COUNT, allow_list: true, match_meta: false,
-        is_mb: false, from_card: true, selected_idx: -1i32, input_text: "",
+        is_mb: false, from_card: true, selected_idx: -1i32, input_text: "", input_focused: false,
     }
     marrow.sim_advance_frame(sim)
     provide { marrow.SimHost(sim) } {
@@ -1297,6 +1300,7 @@ test "gui_sdk_screens_emit_backdrop_and_high_contrast_button_text" {
         r: 255u8, g: 0u8, b: 0u8, a: 84u8, wrench_alpha: 0u8,
         show_particles: true, hex_input: "#FF000054", local_link_count: 0u32,
         has_partner: false, partner_id: NODE_NONE, partner_dim: 0i32, partner_x: 0i32, partner_y: 0i32, partner_z: 0i32,
+        input_focused: false,
     }
     marrow.sim_advance_frame(sim)
     provide { marrow.SimHost(sim) } {

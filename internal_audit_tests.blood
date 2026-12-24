@@ -992,7 +992,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
         provide { marrow.SimHost(sim) } {
             let fv: LioFilterSdkView = LioFilterSdkView {
                 filter_kind: fk, allow_list: true, match_meta: false, is_mb: false,
-                from_card: true, selected_idx: -1i32, input_text: "test",
+                from_card: true, selected_idx: -1i32, input_text: "test", input_focused: false,
             }
             let rows: Vec<LioFilterListRow> = Vec.new<LioFilterListRow>()
             let _ = draw_filter_screen_sdk(th, mut fv, empty_cards.view_of(), marrow.item_view_empty(), rows.view_of(), empty_player.view_of(), inp)
@@ -1008,6 +1008,7 @@ test "lia_nan_inf_render_gui_ui_ids_and_content_uniqueness" {
             r: 255u8, g: 0u8, b: 0u8, a: 84u8, wrench_alpha: 0u8, show_particles: true,
             hex_input: "#FF000054", local_link_count: 1u32, has_partner: true,
             partner_id: 2u32, partner_dim: -1i32, partner_x: 0i32, partner_y: 64i32, partner_z: 0i32,
+            input_focused: false,
         }
         let _ = draw_connector_screen_sdk(th, mut conv, inp)
     }
@@ -3994,7 +3995,8 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
             .Busy => assert false,
         }
         on_server_tick()
-        assert lia_tracked_ports_len() == 1u64
+        assert lia_tracked_ports_len() == 2u64
+        assert lhk_query_port_endpoint(0i32, 20i32, 64i32, 0i32, graph.DIR_DOWN, marrow.PORT_DOMAIN_ITEM).present
         assert lhk_query_port_endpoint(0i32, 20i32, 64i32, 0i32, graph.DIR_EAST, marrow.PORT_DOMAIN_ENERGY).present
         assert live_state_snapshot().link_count == 1u32
     }
@@ -4023,7 +4025,8 @@ test "lia_committed_break_stashes_and_persists_unencoded_drops_when_meta_full" {
         assert live_state_snapshot().node_count == 2u32
         assert live_state_snapshot().link_count == 1u32
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
-        assert lia_tracked_ports_len() == 1u64
+        assert lia_tracked_ports_len() == 2u64
+        assert lhk_query_port_endpoint(0i32, 20i32, 64i32, 0i32, graph.DIR_DOWN, marrow.PORT_DOMAIN_ITEM).present
         assert lhk_query_port_endpoint(0i32, 20i32, 64i32, 0i32, graph.DIR_EAST, marrow.PORT_DOMAIN_ENERGY).present
         assert lia_is_wrench_bound(pid)
         assert lia_unencoded_queue_len() == 0u64
