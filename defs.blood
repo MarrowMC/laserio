@@ -136,6 +136,10 @@ pub fn build_content_defs() -> Vec<u8> {
     let base_flags: u32 = content.BLK_SUB_BOX_SHAPE
         | content.BLK_WATERLOGGABLE
         | content.BLK_TICKLESS
+    // `BLK_FACE_CLICKED` sets `facing = clickedFace.getOpposite()` on placement so the
+    // connector's base mounts against the clicked floor, wall, or ceiling block, matching
+    // `assets/laserio/blockstates/laser_connector*.json`, `shapes.blood`, and `on_block_place`.
+    let conn_flags: u32 = base_flags | content.BLK_FACE_CLICKED
     let facing6_bits: u16 = content.STATE_FACING_6 | content.STATE_FACING
     let conn_shape: content.BlockShapeBox = laser_connector_shape_box(mesh.FACE_NORTH)
     let conn_adv_shape: content.BlockShapeBox = laser_connector_adv_shape_box(mesh.FACE_NORTH)
@@ -148,44 +152,46 @@ pub fn build_content_defs() -> Vec<u8> {
     b.add_block_with_shape(
         LASERIO_NS,
         "laser_connector",
-        ld_block_def(base_flags, facing6_bits, LASERIO_ID_CONNECTOR, LASERIO_ID_CONNECTOR, 0x6E737CFFu32),
+        ld_block_def(conn_flags, facing6_bits, LASERIO_ID_CONNECTOR, LASERIO_ID_CONNECTOR, 0x6E737CFFu32),
         conn_shape,
     )
     b.add_block_with_shape(
         LASERIO_NS,
         "laser_connector_advanced",
-        ld_block_def(base_flags, facing6_bits, LASERIO_ID_CONNECTOR_ADV, LASERIO_ID_CONNECTOR_ADV, 0xD4AF37FFu32),
+        ld_block_def(conn_flags, facing6_bits, LASERIO_ID_CONNECTOR_ADV, LASERIO_ID_CONNECTOR_ADV, 0xD4AF37FFu32),
         conn_adv_shape,
     )
 
-    // 3 placeable block items (`ITEM_BLOCK_ITEM`, stack 64).
-    b.add_item(LASERIO_NS, "laser_node", ld_block_item_def(LASERIO_ID_NODE, LASERIO_ID_NODE))
-    b.add_item(LASERIO_NS, "laser_connector", ld_block_item_def(LASERIO_ID_CONNECTOR, LASERIO_ID_CONNECTOR))
-    b.add_item(LASERIO_NS, "laser_connector_advanced", ld_block_item_def(LASERIO_ID_CONNECTOR_ADV, LASERIO_ID_CONNECTOR_ADV))
+    // 3 placeable block items (`ITEM_BLOCK_ITEM`, stack 64), linked to `laserio:main` by `id_hash`.
+    let tab_main: str = "main"
+    b.add_item_in_tab(LASERIO_NS, "laser_node", ld_block_item_def(LASERIO_ID_NODE, LASERIO_ID_NODE), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "laser_connector", ld_block_item_def(LASERIO_ID_CONNECTOR, LASERIO_ID_CONNECTOR), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "laser_connector_advanced", ld_block_item_def(LASERIO_ID_CONNECTOR_ADV, LASERIO_ID_CONNECTOR_ADV), LASERIO_NS, tab_main)
 
-    // 17 registered standalone items (all upstream `Rarity.COMMON` with exact stack limits).
-    b.add_item(LASERIO_NS, "logic_chip_raw", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 10u32))
-    b.add_item(LASERIO_NS, "logic_chip", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 11u32))
-    b.add_item(LASERIO_NS, "laser_wrench", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, 12u32))
-    b.add_item(LASERIO_NS, "card_holder", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_DISK, 0u32, 13u32))
-    b.add_item(LASERIO_NS, "card_cloner", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, 14u32))
-    b.add_item(LASERIO_NS, "overclocker_card", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 15u32))
-    b.add_item(LASERIO_NS, "overclocker_node", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 16u32))
-    b.add_item(LASERIO_NS, "card_item", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 17u32))
-    b.add_item(LASERIO_NS, "card_fluid", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 18u32))
-    b.add_item(LASERIO_NS, "card_energy", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 19u32))
-    b.add_item(LASERIO_NS, "card_redstone", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 20u32))
-    b.add_item(LASERIO_NS, "card_chemical", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 21u32))
-    b.add_item(LASERIO_NS, "filter_basic", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 22u32))
-    b.add_item(LASERIO_NS, "filter_count", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 23u32))
-    b.add_item(LASERIO_NS, "filter_tag", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 24u32))
-    b.add_item(LASERIO_NS, "filter_mod", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 25u32))
-    b.add_item(LASERIO_NS, "filter_nbt", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 26u32))
+    // 17 registered standalone items (all upstream `Rarity.COMMON` with exact stack limits),
+    // all player-facing and linked to `laserio:main` by `id_hash` so multi-mod merges remap cleanly.
+    b.add_item_in_tab(LASERIO_NS, "logic_chip_raw", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 10u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "logic_chip", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_PLAIN, 0u32, 11u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "laser_wrench", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, 12u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_holder", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_DISK, 0u32, 13u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_cloner", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_TOOL, 0u32, 14u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "overclocker_card", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 15u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "overclocker_node", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 16u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_item", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 17u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_fluid", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 18u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_energy", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 19u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_redstone", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 20u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "card_chemical", ld_item_def(1u16, content.RARITY_COMMON, content.ITEM_UPGRADE, 0u32, 21u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "filter_basic", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 22u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "filter_count", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 23u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "filter_tag", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 24u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "filter_mod", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 25u32), LASERIO_NS, tab_main)
+    b.add_item_in_tab(LASERIO_NS, "filter_nbt", ld_item_def(64u16, content.RARITY_COMMON, content.ITEM_UPGRADE, content.ITEM_STACKABLE_META, 26u32), LASERIO_NS, tab_main)
 
-    // Creative tab + 6-way facing property.
-    b.add_creative_tab(
+    // Creative tab (icon linked by `id_hash` to `laserio:laser_wrench`) + 6-way facing property.
+    b.add_creative_tab_with_icon(
         LASERIO_NS,
-        "main",
+        tab_main,
         "itemGroup.laserio",
         content.CreativeTabDef {
             id_hash: 0u64,
@@ -193,10 +199,12 @@ pub fn build_content_defs() -> Vec<u8> {
             name_len: 0u32,
             title_off: 0u32,
             title_len: 0u32,
-            icon_item_id: 12u32,
+            icon_item_id: content.CREATIVE_TAB_ICON_NONE,
             sort_order: 0u16,
             flags: 0u16,
         },
+        LASERIO_NS,
+        "laser_wrench",
     )
     b.add_state_prop(
         LASERIO_NS,
@@ -880,7 +888,7 @@ priv fn ld_block_item_def(block_id: u32, model_id: u32) -> content.ItemDef {
         flags: 0u32,
         block_id,
         model_id,
-        tab_id: 1u32,
+        tab_id: content.CREATIVE_TAB_UNASSIGNED,
     }
 }
 
@@ -908,7 +916,7 @@ priv fn ld_item_def(max_stack: u16, rarity: u8, category: u8, flags: u32, model_
         flags,
         block_id: 0u32,
         model_id,
-        tab_id: 1u32,
+        tab_id: content.CREATIVE_TAB_UNASSIGNED,
     }
 }
 
