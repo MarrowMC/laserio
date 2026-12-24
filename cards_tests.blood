@@ -1590,31 +1590,31 @@ test "ct_cross_dim_adv_connector_and_step_live_parity" {
     let rs_both_on: u8 = 0u8
     let rs_one_off: u8 = 0u8
     provide { marrow.SimHost(sim) } {
-        let _ = marrow.World.storage_transfer(0i32, -1_000_001i32, 64i32, 1_000_000i32, mesh.FACE_EAST, iron, 25i64, false)
-        let _ = marrow.World.storage_transfer(0i32, -1_000_000i32, 65i32, 1_000_000i32, mesh.FACE_DOWN, gold, 10i64, false)
-        marrow.World.redstone_set(1i32, 1_000_001i32, 200i32, -1_000_001i32, 7u8)
+        let _ = LaserWorldIo.storage_transfer(0i32, -1_000_001i32, 64i32, 1_000_000i32, mesh.FACE_EAST, iron, 25i64, false)
+        let _ = LaserWorldIo.storage_transfer(0i32, -1_000_000i32, 65i32, 1_000_000i32, mesh.FACE_DOWN, gold, 10i64, false)
+        LaserWorldIo.redstone_set(1i32, 1_000_001i32, 200i32, -1_000_001i32, 7u8)
         let _ = LaserWorld.step_live(mut w, meta)
         let buf: [resource.ResourceStack; 8] = [resource.stack_empty(); 8]
-        let n1: u32 = marrow.World.storage_list(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, mut buf)
+        let n1: u32 = LaserWorldIo.storage_list(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, mut buf)
         end_iron_1 = live_count_exact_key(buf, n1, iron, true)
-        let n2: u32 = marrow.World.storage_list(0i32, -1_000_000i32, 65i32, 1_000_000i32, mesh.FACE_DOWN, mut buf)
+        let n2: u32 = LaserWorldIo.storage_list(0i32, -1_000_000i32, 65i32, 1_000_000i32, mesh.FACE_DOWN, mut buf)
         ow_gold_1 = live_count_exact_key(buf, n2, gold, true)
-        let n3: u32 = marrow.World.storage_list(1i32, 1_000_001i32, 201i32, -1_000_000i32, mesh.FACE_DOWN, mut buf)
+        let n3: u32 = LaserWorldIo.storage_list(1i32, 1_000_001i32, 201i32, -1_000_000i32, mesh.FACE_DOWN, mut buf)
         end_gold_1 = live_count_exact_key(buf, n3, gold, true)
         sen_before = LaserWorld.network_redstone(w, now, 9u8)
         // Over-fill End chest with +15 iron (total 25) and add 2 gold: Regulate trims iron back to 10; next tick Sensor AND+Exact fires!
-        let _ = marrow.World.storage_transfer(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, iron, 15i64, false)
-        let _ = marrow.World.storage_transfer(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, gold, 2i64, false)
+        let _ = LaserWorldIo.storage_transfer(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, iron, 15i64, false)
+        let _ = LaserWorldIo.storage_transfer(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, gold, 2i64, false)
         let _ = LaserWorld.step_live(mut w, meta)
-        let n4: u32 = marrow.World.storage_list(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, mut buf)
+        let n4: u32 = LaserWorldIo.storage_list(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, mut buf)
         end_iron_2 = live_count_exact_key(buf, n4, iron, true)
         let _ = LaserWorld.step_live(mut w, meta)
         sen_after = LaserWorld.network_redstone(w, now, 9u8)
-        rs_both_on = marrow.World.redstone_get(0i32, -1_000_000i32, 64i32, 1_000_000i32)
+        rs_both_on = LaserWorldIo.redstone_get(0i32, -1_000_000i32, 64i32, 1_000_000i32)
         // Add 1 extra gold to break Exact on Sensor -> ch 9 drops to 0, block redstone must keep ch 10's 7!
-        let _ = marrow.World.storage_transfer(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, gold, 1i64, false)
+        let _ = LaserWorldIo.storage_transfer(1i32, 1_000_002i32, 200i32, -1_000_000i32, mesh.FACE_WEST, gold, 1i64, false)
         let _ = LaserWorld.step_live(mut w, meta)
-        rs_one_off = marrow.World.redstone_get(0i32, -1_000_000i32, 64i32, 1_000_000i32)
+        rs_one_off = LaserWorldIo.redstone_get(0i32, -1_000_000i32, 64i32, 1_000_000i32)
     }
     assert end_iron_1 == 10i64
     assert end_iron_2 == 10i64
@@ -1661,15 +1661,15 @@ test "ct_cross_dim_adv_connector_and_step_live_parity" {
     let e_dst_after: i64 = 0i64
     let rr_dst_iron: i64 = 0i64
     provide { marrow.SimHost(sim2) } {
-        let _ = marrow.World.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, energy_key(), 800i64, false)
-        let _ = marrow.World.storage_transfer(0i32, 0i32, 65i32, 0i32, mesh.FACE_DOWN, iron, 2i64, false)
+        let _ = LaserWorldIo.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, energy_key(), 800i64, false)
+        let _ = LaserWorldIo.storage_transfer(0i32, 0i32, 65i32, 0i32, mesh.FACE_DOWN, iron, 2i64, false)
         let _ = LaserWorld.step_live(mut w2, meta)
         let b2: [resource.ResourceStack; 8] = [resource.stack_empty(); 8]
-        let nb1: u32 = marrow.World.storage_list(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, mut b2)
+        let nb1: u32 = LaserWorldIo.storage_list(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, mut b2)
         e_src_after = live_count_exact_key(b2, nb1, energy_key(), true)
-        let nb2: u32 = marrow.World.storage_list(0i32, 3i32, 64i32, 0i32, mesh.FACE_WEST, mut b2)
+        let nb2: u32 = LaserWorldIo.storage_list(0i32, 3i32, 64i32, 0i32, mesh.FACE_WEST, mut b2)
         e_dst_after = live_count_exact_key(b2, nb2, energy_key(), true)
-        let nb3: u32 = marrow.World.storage_list(0i32, 2i32, 65i32, 0i32, mesh.FACE_DOWN, mut b2)
+        let nb3: u32 = LaserWorldIo.storage_list(0i32, 2i32, 65i32, 0i32, mesh.FACE_DOWN, mut b2)
         rr_dst_iron = live_count_exact_key(b2, nb3, iron, true)
     }
     assert e_src_after == 400i64
@@ -1805,7 +1805,7 @@ priv fn ct_live_line(
 
 priv fn ct_live_put(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, x: i32, key: resource.ResourceKey, amount: i64) {
     let res: marrow.TransferResult = provide { marrow.SimHost(sim) } {
-        marrow.World.storage_transfer(0i32, x, 64i32, 0i32, graph.DIR_UP, key, amount, false)
+        LaserWorldIo.storage_transfer(0i32, x, 64i32, 0i32, graph.DIR_UP, key, amount, false)
     }
     assert res.moved == amount
 }
@@ -1813,7 +1813,7 @@ priv fn ct_live_put(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, x: i3
 priv fn ct_live_count(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, x: i32, key: resource.ResourceKey) -> i64 {
     provide { marrow.SimHost(sim) } {
         let buf: [resource.ResourceStack; 64] = [resource.stack_empty(); 64]
-        let n: u32 = marrow.World.storage_list(0i32, x, 64i32, 0i32, graph.DIR_UP, mut buf)
+        let n: u32 = LaserWorldIo.storage_list(0i32, x, 64i32, 0i32, graph.DIR_UP, mut buf)
         live_count_exact_key(buf, n, key, true)
     }
 }

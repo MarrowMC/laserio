@@ -90,8 +90,8 @@ test "render_live_all_mesh_instances_emit_full_ao_and_expected_emissive" {
         let stats: LioRenderStats = lio_submit_world_render(
             mut cache, st, 0i32, 0.5f32, 1.5f32, 65.0f32, 3.0f32, 64.0f32, .None,
         )
-        // 2 nodes (4 + 3 plates = 7) + 1 connector (2) + paired adv (5) + idle adv (4) = 18.
-        assert stats.mesh_instances_submitted == 18u32
+        // Dynamic only: 2 nodes (2 cores + 3 plates = 5) + 1 connector (1) + paired adv (4) + idle adv (3) = 13.
+        assert stats.mesh_instances_submitted == 13u32
         assert stats.beam_links_drawn == 2u32
         assert stats.beam_segments_submitted >= 4u32
     }
@@ -115,29 +115,26 @@ test "render_live_all_mesh_instances_emit_full_ao_and_expected_emissive" {
             }
             (count, ok, ss.volumetric_beams.len())
         })
-    assert seen_insts == 18u32
+    assert seen_insts == 13u32
     assert all_ao_ok
     // BeamSegment (48 B) has no light_mat lane; verify volumetric beam batches still submit cleanly.
     assert marrow.BEAM_SEGMENT_BYTES == 48u64
     assert beam_batches == 2u64
 
-    // Confirm emissive byte distinguishes unlit structural parts from lit cores, trims, and plates.
-    let .Some(frame) = lraot_first_inst(sim, cache.node_frame) else { assert false; return }
+    // Static frames/bodies are left to vanilla's baked Blockbench models; verify dynamic emissive bytes.
+    assert cache.node_frame == 0u32
+    assert cache.connector_body[mesh.FACE_UP.to_u64()] == 0u32
+    assert cache.connector_adv_body[mesh.FACE_UP.to_u64()] == 0u32
     let .Some(core) = lraot_first_inst(sim, cache.node_core) else { assert false; return }
     let .Some(plate_en) = lraot_first_inst(sim, cache.node_plate[mesh.FACE_NORTH.to_u64()]) else { assert false; return }
     let .Some(plate_dis) = lraot_first_inst(sim, cache.node_plate[mesh.FACE_SOUTH.to_u64()]) else { assert false; return }
     let .Some(plate_act) = lraot_first_inst(sim, cache.node_plate[mesh.FACE_EAST.to_u64()]) else { assert false; return }
-    let .Some(conn_body) = lraot_first_inst(sim, cache.connector_body[mesh.FACE_UP.to_u64()]) else { assert false; return }
     let .Some(conn_cry) = lraot_first_inst(sim, cache.connector_crystal) else { assert false; return }
-    let .Some(adv_body) = lraot_first_inst(sim, cache.connector_adv_body[mesh.FACE_UP.to_u64()]) else { assert false; return }
     let .Some(adv_trim) = lraot_first_inst(sim, cache.connector_adv_trim[mesh.FACE_UP.to_u64()]) else { assert false; return }
     let .Some(adv_cry) = lraot_first_inst(sim, cache.connector_adv_crystal) else { assert false; return }
     let .Some(adv_halo) = lraot_first_inst(sim, cache.connector_adv_halo) else { assert false; return }
 
-    assert frame.light_mat[2u64] == 0u8
     assert plate_dis.light_mat[2u64] == 0u8
-    assert conn_body.light_mat[2u64] == 0u8
-    assert adv_body.light_mat[2u64] == 0u8
 
     assert core.light_mat[2u64] > 0u8
     assert plate_en.light_mat[2u64] == marrow.encode_hdr_q3_5(0.8f32)

@@ -404,6 +404,8 @@ pub struct LioFilterSdkView {
     pub selected_idx: i32,
     /// Editable manual tag or `key=value` text box contents.
     pub input_text: str,
+    /// `true` when the manual text input held keyboard focus on the rendered frame.
+    pub input_focused: bool,
 }
 
 /// View snapshot passed to `draw_connector_screen_sdk`.
@@ -442,6 +444,8 @@ pub struct LioConnectorSdkView {
     pub partner_y: i32,
     /// Partner Z coordinate.
     pub partner_z: i32,
+    /// `true` when the `#RRGGBBAA` hex text input held keyboard focus on the rendered frame.
+    pub input_focused: bool,
 }
 
 /// View snapshot passed to `draw_holder_screen_sdk`.
@@ -1586,7 +1590,7 @@ pub fn draw_card_screen_sdk(
 
     if has_back {
         if kit_vanilla.mc_tab_side_sdk(th, "laserio.card.back", "<--", false, marrow.rect(px - LGS_SIDE_TAB_EXT_X, py + 1.0f32, LGS_SIDE_TAB_W, LGS_SIDE_TAB_H)) {
-            let bk: LioGuiSdkActionKind = if view.from_holder { .BackToHolder } else { .BackToNode }
+            let bk: LioGuiSdkActionKind = if view.from_node { .BackToNode } else { .BackToHolder }
             return lgs_act(bk, 0u32, 0u8, 0i64, inp.mods_mask)
         }
     }
@@ -1938,6 +1942,7 @@ pub fn draw_filter_screen_sdk(
     player_views: [marrow.ItemView],
     inp: LioGuiInput,
 ) -> LioGuiSdkAction needs { marrow.Ui } {
+    view.input_focused = false
     marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let is_list: bool = view.filter_kind == FILTER_TAG || view.filter_kind == FILTER_NBT
@@ -2139,6 +2144,7 @@ pub fn draw_filter_screen_sdk(
     let in_r: marrow.Rect = marrow.rect(px + 7.0f32, py + 141.0f32, 118.0f32, 16.0f32)
     let ph_txt: str = if is_nbt { "key=value" } else { "namespace:tag" }
     let ed: marrow.InputResult = marrow.Ui.text_edit("laserio.filter.input", view.input_text, ph_txt, 128u32, in_r, 0u8)
+    view.input_focused = ed.focused
     if ed.right_clicked {
         view.input_text = ""
         if action.kind == .None {
@@ -2188,6 +2194,7 @@ pub fn draw_connector_screen_sdk(
     mut view: LioConnectorSdkView,
     inp: LioGuiInput,
 ) -> LioGuiSdkAction needs { marrow.Ui } {
+    view.input_focused = false
     marrow.Ui.capture_mouse()
     lgs_draw_backdrop()
     let (px, py): (f32, f32) = lgs_viewport_center(GUI_PANEL_W, GUI_PANEL_H)
@@ -2244,6 +2251,7 @@ pub fn draw_connector_screen_sdk(
     let _: marrow.Interaction = marrow.Ui.sense_ex("laserio.conn.swatch", marrow.UiRole.Panel, lio_format_rgba_tag(base_rgba), 0.0f32, false, false, prev_r)
 
     let ed: marrow.InputResult = marrow.Ui.text_edit("laserio.conn.hex", view.hex_input, "#RRGGBBAA", 16u32, marrow.rect(px + 7.0f32, py + 111.0f32, 74.0f32, 16.0f32), 0u8)
+    view.input_focused = ed.focused
     if ed.changed || ed.submitted {
         view.hex_input = ed.value.clone()
         if lio_parse_rgba_tag(view.hex_input) is .Some(parsed_rgba) {

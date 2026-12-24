@@ -375,33 +375,28 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
         // Paired adv connector emits a dual-core stub beam (2 segments: halo + core).
         assert s1.beam_links_drawn == 1u32
         assert s1.beam_segments_submitted == 2u32
-        // Instances: node (frame+core+2 plates = 4) + 6 connectors (6 body+6 crystal = 12)
-        // + 1 adv connector (body+trim+crystal+halo+tip crystal = 5) = 21.
-        assert s1.mesh_instances_submitted == 21u32
+        // Dynamic instances only (static frame/bodies come from vanilla's baked Blockbench models):
+        // node (core+2 plates = 3) + 6 connectors (6 crystal = 6)
+        // + 1 adv connector (trim+crystal+halo+tip crystal = 4) = 13.
+        assert s1.mesh_instances_submitted == 13u32
     }
 
-    // Verify all 6 connector body mesh handles are distinct and non-zero, and each was drawn once.
-    assert cache.node_frame != 0u32
+    // Verify static frame/body meshes are skipped while dynamic overlay handles are registered.
+    assert cache.node_frame == 0u32
     assert cache.node_core != 0u32
     assert cache.node_plate[mesh.FACE_NORTH.to_u64()] != 0u32
     assert cache.node_plate[mesh.FACE_EAST.to_u64()] != 0u32
     assert cache.node_plate[mesh.FACE_SOUTH.to_u64()] == 0u32
     assert cache.connector_crystal != 0u32
-    assert cache.connector_adv_body[mesh.FACE_UP.to_u64()] != 0u32
+    assert lrlt_total_mesh_instances_for(sim, cache.connector_crystal) == 6u32
+    assert cache.connector_adv_body[mesh.FACE_UP.to_u64()] == 0u32
     assert cache.connector_adv_trim[mesh.FACE_UP.to_u64()] != 0u32
     assert cache.connector_adv_crystal != 0u32
     assert cache.connector_adv_halo != 0u32
 
     f = 0u8
     while f < 6u8 {
-        let mid: u32 = cache.connector_body[f.to_u64()]
-        assert mid != 0u32
-        assert lrlt_total_mesh_instances_for(sim, mid) == 1u32
-        let k: u8 = 0u8
-        while k < f {
-            assert cache.connector_body[k.to_u64()] != mid
-            k += 1u8
-        }
+        assert cache.connector_body[f.to_u64()] == 0u32
         f += 1u8
     }
 
@@ -430,7 +425,7 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
     provide { marrow.SimHost(sim) } {
         let s2: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.35f32, 4.0f32, 64.5f32, 2.0f32, 64.0f32, .None)
         assert s2.meshes_registered_now == 0u32
-        assert s2.mesh_instances_submitted == 21u32
+        assert s2.mesh_instances_submitted == 13u32
     }
     let reg_hashes_after_2: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut ss: marrow.SimState| -> u64 {
         ss.mesh_hashes.len()
@@ -625,7 +620,8 @@ test "render_live_zero_handle_safety_and_invalidate" {
         assert s0.meshes_registered_now == 0u32
         assert s0.mesh_draw_calls == 0u32
         assert s0.mesh_instances_submitted == 0u32
-        assert s0.meshes_skipped_zero_handle == 6u32
+        // Dynamic slots only: node core (1) + adv trim/crystal/halo (3) = 4.
+        assert s0.meshes_skipped_zero_handle == 4u32
         // Beams and wrench wireframe still render even when mesh_register returns 0.
         assert s0.beam_segments_submitted == 2u32
         assert s0.line_segments_submitted == LIO_WRENCH_BOX_SEGMENTS
@@ -633,7 +629,7 @@ test "render_live_zero_handle_safety_and_invalidate" {
         // Next frame does NOT spam mesh_upload_v32 because mesh_tried_mask remembers the 0 handles.
         let gc_before: LrltGpuCounts = lrlt_read_counts(counts)
         assert gc_before.register_calls == 0u32
-        assert gc_before.upload_calls == 6u32
+        assert gc_before.upload_calls == 4u32
         assert gc_before.bad_uploads == 0u32
         let _: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.6f32, 0.0f32, 64.0f32, 0.0f32, 32.0f32, wsrc)
         let gc_after: LrltGpuCounts = lrlt_read_counts(counts)
@@ -646,14 +642,14 @@ test "render_live_zero_handle_safety_and_invalidate" {
     assert cache.mesh_tried_mask == 0u64
     provide { LrltCountingGpu(counts) } {
         let s1: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.7f32, 0.0f32, 64.0f32, 0.0f32, 32.0f32, wsrc)
-        assert s1.meshes_registered_now == 6u32
+        assert s1.meshes_registered_now == 4u32
         assert s1.meshes_skipped_zero_handle == 0u32
-        assert s1.mesh_instances_submitted == 6u32
-        assert LioRenderCache.registered_count(cache) == 6u32
+        assert s1.mesh_instances_submitted == 4u32
+        assert LioRenderCache.registered_count(cache) == 4u32
         LioRenderCache.release_gpu_handles(mut cache)
         assert LioRenderCache.registered_count(cache) == 0u32
         assert cache.mesh_tried_mask == 0u64
-        assert lrlt_read_counts(counts).unregister_calls == 6u32
+        assert lrlt_read_counts(counts).unregister_calls == 4u32
     }
 }
 
@@ -690,8 +686,8 @@ test "render_live_steady_state_zero_heap_allocs_and_chunk_flush" {
         let sw: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.0f32, 0.0f32, 64.0f32, 0.0f32, 64.0f32, wsrc)
         assert sw.nodes_drawn == 40u32
         assert sw.meshes_registered_now > 0u32
-        // 40 node_frames + 40 node_cores each split across 2 chunked draw calls (32 + 8).
-        assert sw.mesh_draw_calls >= 9u32
+        // 40 node_cores split across 2 chunked draw calls (32 + 8), plus plate + adv trim/crystal/halo.
+        assert sw.mesh_draw_calls >= 6u32
 
         let gc_warm: LrltGpuCounts = lrlt_read_counts(counts)
         assert gc_warm.register_calls == 0u32
@@ -805,8 +801,9 @@ test "render_live_v32_all_29_slots_and_release_gpu_handles" {
     let cache: LioRenderCache = LioRenderCache.new()
     provide { marrow.SimHost(sim) } {
         let s0: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 0.25f32, 4.0f32, 64.0f32, 1.0f32, 64.0f32, .None)
-        assert s0.meshes_registered_now == LIO_MESH_SLOT_COUNT.to_u32()
-        assert LioRenderCache.registered_count(cache) == LIO_MESH_SLOT_COUNT.to_u32()
+        // 16 dynamic slots uploaded (29 total minus 1 NODE_FRAME, 6 CONN_BODY, 6 ADV_BODY).
+        assert s0.meshes_registered_now == 16u32
+        assert LioRenderCache.registered_count(cache) == 16u32
         let h_frame: u64 = lio_mesh_asset_hash(LIO_MESH_SLOT_NODE_FRAME)
         let h_core: u64 = lio_mesh_asset_hash(LIO_MESH_SLOT_NODE_CORE)
         let h_conn0: u64 = lio_mesh_asset_hash(LIO_MESH_SLOT_CONN_BODY_BASE)
@@ -849,7 +846,8 @@ test "render_live_v32_all_29_slots_and_release_gpu_handles" {
             }
             (ss.mesh_uploads.len(), unsh, valid, seen)
         })
-        assert uc == 29u64 && unshaded == 4u32 && ok && verified_mask == 15u32
+        // Only h_core (bit 1) is uploaded; static frame/body slots (bits 0, 2, 3) are omitted.
+        assert uc == 16u64 && unshaded == 4u32 && ok && verified_mask == 2u32
 
         LioRenderCache.release_gpu_handles(mut cache)
         assert LioRenderCache.registered_count(cache) == 0u32

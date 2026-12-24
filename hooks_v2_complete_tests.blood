@@ -588,6 +588,7 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
         })
         live_state_set_camera(0i32, 2.0f64, 65.0f64, 3.0f64, 0.0f32, 6u8)
     }
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 6u32)
     marrow.sim_set_gui_screen(sim, true, SCREEN_ID_HOLDER)
     marrow.sim_set_event_context(sim, lct_make_ev(
         LCT_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 65i32, 3i32, 255u8, 0u8, 0u32, 0u64, mod_item_hash(ITEM_CARD_HOLDER), 0u32,
@@ -666,6 +667,7 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
     provide { marrow.SimHost(sim) } {
         live_state_set_camera(0i32, 2.0f64, 65.0f64, 3.0f64, 0.0f32, 6u8)
     }
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 6u32)
     marrow.sim_set_gui_screen(sim, true, SCREEN_ID_HOLDER)
     marrow.sim_set_event_context(sim, lct_make_ev(
         LCT_HOOK_ITEM_ACTION, pid, 0i32, 2i32, 65i32, 3i32, 255u8, 0u8, 0u32, 0u64, mod_item_hash(ITEM_CARD_HOLDER), holder_mid_after,
@@ -829,6 +831,7 @@ test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     marrow.sim_click(sim, "laserio.filter.close")
     provide { marrow.SimHost(sim) } {
         on_hud_2d()
+        on_server_tick()
         let fsh: marrow.StackHandle = marrow.WorldRead.player_slot_get(pid, 0u16)
         assert fsh.key.bits == mod_item_hash(ITEM_FILTER_NBT)
         let out_mid: u32 = (fsh.aux_val & 0xFFFF_FFFFu64).to_u32()
@@ -847,12 +850,12 @@ test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     lct_interact(sim, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_NORTH, 0u64, false)
     marrow.sim_advance_frame(sim)
     marrow.sim_set_slot_action(sim, "inv_28", marrow.SlotAction.PickupAll)
-    provide { marrow.SimHost(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } { on_hud_2d(); on_server_tick() }
     let cur_mid: marrow.StackHandle = lct_player_cursor(sim, pid)
     assert !marrow.stack_handle_is_empty(cur_mid) && cur_mid.amount == 1i64
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, true)
-    provide { marrow.SimHost(sim) } { on_client_tick() }
+    provide { marrow.SimHost(sim) } { on_client_tick(); on_server_tick() }
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, false)
     assert marrow.stack_handle_is_empty(lct_player_cursor(sim, pid))
     provide { marrow.SimHost(sim) } {
@@ -1208,6 +1211,7 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
     marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
     provide { marrow.SimHost(sim) } {
         on_input()
+        on_server_tick()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
     }
     assert marrow.sim_event_cancelled(sim)
@@ -1217,6 +1221,8 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
     // Same-tick latched tap must not re-fire on_input or close a newly opened screen.
     marrow.sim_set_event_cancelled(sim, false)
     lct_interact(sim, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_EAST, h_chest, false)
+    assert marrow.sim_event_cancelled(sim)
+    marrow.sim_set_event_cancelled(sim, false)
     provide { marrow.SimHost(sim) } {
         let sn: LaserLiveSnapshot = live_state_snapshot()
         assert sn.active_screen_kind == LIVE_SCREEN_NODE
@@ -1232,6 +1238,7 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
     marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
     provide { marrow.SimHost(sim) } {
         on_client_tick()
+        on_server_tick()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
     }
 
@@ -1243,6 +1250,7 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
         on_client_tick()
+        on_server_tick()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
     }
 
@@ -1253,6 +1261,7 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, true)
     provide { marrow.SimHost(sim) } {
         on_input()
+        on_server_tick()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
     }
     assert marrow.sim_event_cancelled(sim)
@@ -1260,6 +1269,8 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
     marrow.sim_advance_frame(sim)
     marrow.sim_set_event_cancelled(sim, false)
     lct_interact(sim, pid, 0i32, 0i32, 64i32, 0i32, graph.DIR_DOWN, 0u64, false)
+    assert marrow.sim_event_cancelled(sim)
+    marrow.sim_set_event_cancelled(sim, false)
     provide { marrow.SimHost(sim) } {
         on_input()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NODE
