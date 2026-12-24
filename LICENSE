@@ -1,19 +1,6 @@
-This package (`mods/laserio`) is an unofficial, clean-room Marrow port inspired
-by LaserIO (`Direwolf20-MC/LaserIO`). It is not affiliated with, sponsored by,
-or endorsed by Direwolf20, ErrorMikey, or Direwolf20-MC.
-
-1. Marrow Clean-Room Code
-All `.blood` source files authored for Marrow in this directory are licensed
-under the MIT License in the repository root `LICENSE` file:
-Copyright (c) 2026 Bloodstream contributors.
-
-2. Upstream LaserIO License (`LICENSE.txt`)
-Preserved verbatim for attribution and any imported upstream runtime assets
-(see `THIRD_PARTY_NOTICES.md` for pinned commits, scope, and exclusions):
-
 MIT License
 
-Copyright (c) 2022 Direwolf20-MC
+Copyright (c) 2026 MarrowMC contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
