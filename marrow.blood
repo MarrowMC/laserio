@@ -13,6 +13,7 @@ Mod {
         .ServerTick,
         .ClientTick,
         .Input,
+        .PlayerLeave,
         .BlockPlace,
         .BlockBreak,
         .BlockInteract,
