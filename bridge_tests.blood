@@ -394,25 +394,25 @@ test "bridge live placed network layout and chest transfer conserve mass strictl
 
 test "bridge laserio_emit_live_world_beams emits depth-occluded red and cyan segments at zero alloc" {
     let (w, _, _, _, _) = lbr_test_build_live_fixture()
-    let out_buf: Vec<u8> = Vec.filled<u8>(64u64 * gpu.BEAM_SEGMENT_BYTES, 0u8)
+    let out_buf: Vec<u8> = Vec.filled<u8>(64u64 * marrow.BEAM_SEGMENT_BYTES, 0u8)
     let count: u32 = laserio_emit_live_world_beams(w, 0i32, 0.0f64, -58.0f64, 0.0f64, mut out_buf.view_of_mut())
     assert count == 12u32
 
     let raw: [u8] = out_buf.view_of()
     let pair: u64 = 0u64
     while pair < 6u64 {
-        let .Some(halo) = gpu.read_beam_segment_le(raw, (pair * 2u64) * gpu.BEAM_SEGMENT_BYTES) else {
+        let .Some(halo) = marrow.read_beam_segment_le(raw, (pair * 2u64) * marrow.BEAM_SEGMENT_BYTES) else {
             assert false
             return
         }
-        let .Some(core) = gpu.read_beam_segment_le(raw, (pair * 2u64 + 1u64) * gpu.BEAM_SEGMENT_BYTES) else {
+        let .Some(core) = marrow.read_beam_segment_le(raw, (pair * 2u64 + 1u64) * marrow.BEAM_SEGMENT_BYTES) else {
             assert false
             return
         }
-        assert (halo.uv_flags[0] & gpu.BEAM_XRAY_DASH) == 0u16
-        assert (core.uv_flags[0] & gpu.BEAM_XRAY_DASH) == 0u16
-        assert (halo.uv_flags[0] & gpu.BEAM_ADDITIVE_HDR) == 0u16
-        assert (core.uv_flags[0] & gpu.BEAM_ADDITIVE_HDR) != 0u16
+        assert (halo.uv_flags[0] & marrow.BEAM_XRAY_DASH) == 0u16
+        assert (core.uv_flags[0] & marrow.BEAM_XRAY_DASH) == 0u16
+        assert (halo.uv_flags[0] & marrow.BEAM_ADDITIVE_HDR) == 0u16
+        assert (core.uv_flags[0] & marrow.BEAM_ADDITIVE_HDR) != 0u16
         pair += 1u64
     }
 
@@ -519,7 +519,7 @@ test "bridge live interact places links opens face emits beams and breaks with d
 
     let w: LaserWorld = LaserWorld.new(16u64)
     let pending: LaserWrench = LaserWrench.new()
-    let out_buf: Vec<u8> = Vec.filled<u8>(64u64 * gpu.BEAM_SEGMENT_BYTES, 0u8)
+    let out_buf: Vec<u8> = Vec.filled<u8>(64u64 * marrow.BEAM_SEGMENT_BYTES, 0u8)
 
     assert laserio_handle_block_place(mut w, 0i32, 0i32, 64i32, 0i32, stone_h, graph.DIR_UP).is_none()
     let .Some(a) = laserio_handle_block_place(mut w, 0i32, 0i32, 64i32, 0i32, node_h, graph.DIR_UP) else {
@@ -568,18 +568,18 @@ test "bridge live interact places links opens face emits beams and breaks with d
     // Newly wrench-linked nodes immediately emit a depth-occluded dual-core 3D beam in dim 0.
     let segs_ab: u32 = laserio_emit_live_world_beams(w, 0i32, 0.0f64, 65.0f64, 0.0f64, mut out_buf.view_of_mut())
     assert segs_ab == 2u32
-    let .Some(halo) = gpu.read_beam_segment_le(out_buf.view_of(), 0u64) else {
+    let .Some(halo) = marrow.read_beam_segment_le(out_buf.view_of(), 0u64) else {
         assert false
         return
     }
-    let .Some(core) = gpu.read_beam_segment_le(out_buf.view_of(), gpu.BEAM_SEGMENT_BYTES) else {
+    let .Some(core) = marrow.read_beam_segment_le(out_buf.view_of(), marrow.BEAM_SEGMENT_BYTES) else {
         assert false
         return
     }
-    assert (halo.uv_flags[0] & gpu.BEAM_XRAY_DASH) == 0u16
-    assert (core.uv_flags[0] & gpu.BEAM_XRAY_DASH) == 0u16
-    assert (halo.uv_flags[0] & gpu.BEAM_ADDITIVE_HDR) == 0u16
-    assert (core.uv_flags[0] & gpu.BEAM_ADDITIVE_HDR) != 0u16
+    assert (halo.uv_flags[0] & marrow.BEAM_XRAY_DASH) == 0u16
+    assert (core.uv_flags[0] & marrow.BEAM_XRAY_DASH) == 0u16
+    assert (halo.uv_flags[0] & marrow.BEAM_ADDITIVE_HDR) == 0u16
+    assert (core.uv_flags[0] & marrow.BEAM_ADDITIVE_HDR) != 0u16
     assert lbr_test_approx(core.rel_start[0], 0.5f32, 0.0001f32)
     assert lbr_test_approx(core.rel_start[1], -0.5f32, 0.0001f32)
     assert lbr_test_approx(core.rel_start[2], 0.5f32, 0.0001f32)
@@ -807,10 +807,10 @@ test "bridge live interact edge cases buffer caps and zero-alloc hot paths" {
 
     // Undersized output buffers return 0 or clamp to whole dual-core pairs without partial writes.
     let empty_buf: Vec<u8> = Vec.new<u8>()
-    let tiny48: Vec<u8> = Vec.filled<u8>(gpu.BEAM_SEGMENT_BYTES, 0u8)
+    let tiny48: Vec<u8> = Vec.filled<u8>(marrow.BEAM_SEGMENT_BYTES, 0u8)
     let tiny95: Vec<u8> = Vec.filled<u8>(BEAM_DUAL_BYTES - 1u64, 0u8)
     let one_pair: Vec<u8> = Vec.filled<u8>(BEAM_DUAL_BYTES, 0u8)
-    let full_buf: Vec<u8> = Vec.filled<u8>(160u64 * gpu.BEAM_SEGMENT_BYTES, 0u8)
+    let full_buf: Vec<u8> = Vec.filled<u8>(160u64 * marrow.BEAM_SEGMENT_BYTES, 0u8)
     assert laserio_emit_live_world_beams(w, 0i32, 0.0f64, 0.0f64, 0.0f64, mut empty_buf.view_of_mut()) == 0u32
     assert laserio_emit_live_world_beams(w, 0i32, 0.0f64, 0.0f64, 0.0f64, mut tiny48.view_of_mut()) == 0u32
     assert laserio_emit_live_world_beams(w, 0i32, 0.0f64, 0.0f64, 0.0f64, mut tiny95.view_of_mut()) == 0u32

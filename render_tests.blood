@@ -142,7 +142,7 @@ priv fn lt_budget_emit_frame(mut batch: BeamBatch, links: [BeamLink], cam: [f64;
 }
 
 test "beams emit 48-byte dual-core halo and core with default red and depth test" {
-    assert gpu.BEAM_SEGMENT_BYTES == 48u64
+    assert marrow.BEAM_SEGMENT_BYTES == 48u64
     assert BEAM_DUAL_BYTES == 96u64
     assert BEAM_DEFAULT_RED_RGBA == 0xFF2020FFu32
 
@@ -165,11 +165,11 @@ test "beams emit 48-byte dual-core halo and core with default red and depth test
     let written: u32 = emit_link_beam(mut buf.view_of_mut(), 0u64, link, cam, 10.0f32, false)
     assert written == 2u32
 
-    let .Some(halo) = gpu.read_beam_segment_le(buf.view_of(), 0u64) else {
+    let .Some(halo) = marrow.read_beam_segment_le(buf.view_of(), 0u64) else {
         assert false
         return
     }
-    let .Some(core) = gpu.read_beam_segment_le(buf.view_of(), 48u64) else {
+    let .Some(core) = marrow.read_beam_segment_le(buf.view_of(), 48u64) else {
         assert false
         return
     }
@@ -185,11 +185,11 @@ test "beams emit 48-byte dual-core halo and core with default red and depth test
     assert lt_approx(core.width, BEAM_LINK_CORE_WIDTH, 0.0001f32)
     assert core.width < halo.width
     assert core.glow_or_dash > halo.glow_or_dash
-    assert (halo.uv_flags[0] & gpu.BEAM_XRAY_DASH) == 0u16
-    assert (core.uv_flags[0] & gpu.BEAM_XRAY_DASH) == 0u16
-    assert (core.uv_flags[0] & gpu.BEAM_ADDITIVE_HDR) != 0u16
-    assert (halo.uv_flags[0] & gpu.BEAM_ADDITIVE_HDR) == 0u16
-    assert core.rgba_start == gpu.pack_rgba_le(BEAM_DEFAULT_RED_RGBA)
+    assert (halo.uv_flags[0] & marrow.BEAM_XRAY_DASH) == 0u16
+    assert (core.uv_flags[0] & marrow.BEAM_XRAY_DASH) == 0u16
+    assert (core.uv_flags[0] & marrow.BEAM_ADDITIVE_HDR) != 0u16
+    assert (halo.uv_flags[0] & marrow.BEAM_ADDITIVE_HDR) == 0u16
+    assert core.rgba_start == marrow.pack_rgba_le(BEAM_DEFAULT_RED_RGBA)
     let halo_a: u32 = (halo.rgba_start >> 24u32) & 0xFFu32
     let core_a: u32 = (core.rgba_start >> 24u32) & 0xFFu32
     assert halo_a > 0u32 && halo_a < core_a
@@ -206,7 +206,7 @@ test "beams honor zero alpha skip, wrench boost, 16 channel tints, and connector
     assert emit_link_beam(mut buf.view_of_mut(), 0u64, hidden, cam, 0.0f32, false) == 0u32
     assert emit_link_beam(mut buf.view_of_mut(), 0u64, hidden, cam, 0.0f32, true) == 2u32
 
-    let .Some(halo) = gpu.read_beam_segment_le(buf.view_of(), 0u64) else {
+    let .Some(halo) = marrow.read_beam_segment_le(buf.view_of(), 0u64) else {
         assert false
         return
     }
@@ -224,11 +224,11 @@ test "beams honor zero alpha skip, wrench boost, 16 channel tints, and connector
         }
         let tinted: BeamLink = BeamLink.from_blocks(0u32, 0i32, 0i32, 0i32, 1u32, 2i32, 0i32, 0i32, 0x112233FFu32, 0u8, c0, false)
         assert emit_link_beam(mut buf.view_of_mut(), 0u64, tinted, cam, 0.0f32, false) == 2u32
-        let .Some(core) = gpu.read_beam_segment_le(buf.view_of(), 48u64) else {
+        let .Some(core) = marrow.read_beam_segment_le(buf.view_of(), 48u64) else {
         assert false
         return
     }
-        assert core.rgba_start == gpu.pack_rgba_le(col0)
+        assert core.rgba_start == marrow.pack_rgba_le(col0)
         c0 += 1u8
     }
 
@@ -254,22 +254,22 @@ test "card sub-beams, dimming, scroll direction, and connector adv quantum pulse
         reach: 0.3125f32,
     }
     assert emit_card_sub_beam(mut buf.view_of_mut(), 0u64, ext, cam, 4.0f32) == 2u32
-    let .Some(ext_halo) = gpu.read_beam_segment_le(buf.view_of(), 0u64) else {
+    let .Some(ext_halo) = marrow.read_beam_segment_le(buf.view_of(), 0u64) else {
         assert false
         return
     }
-    let .Some(ext_core) = gpu.read_beam_segment_le(buf.view_of(), 48u64) else {
+    let .Some(ext_core) = marrow.read_beam_segment_le(buf.view_of(), 48u64) else {
         assert false
         return
     }
-    assert ext_halo.rgba_start == gpu.pack_rgba_le(0x00FF00FFu32)
-    assert ext_core.rgba_start == gpu.pack_rgba_le(channel_beam_rgba(3u8))
+    assert ext_halo.rgba_start == marrow.pack_rgba_le(0x00FF00FFu32)
+    assert ext_core.rgba_start == marrow.pack_rgba_le(channel_beam_rgba(3u8))
 
     // Item Insert (mode 0) scrolls in the opposite direction.
     let ins: CardFaceBeam = ext
     ins.card_mode = 0u8
     assert emit_card_sub_beam(mut buf.view_of_mut(), 0u64, ins, cam, 4.0f32) == 2u32
-    let .Some(ins_core) = gpu.read_beam_segment_le(buf.view_of(), 48u64) else {
+    let .Some(ins_core) = marrow.read_beam_segment_le(buf.view_of(), 48u64) else {
         assert false
         return
     }
@@ -280,11 +280,11 @@ test "card sub-beams, dimming, scroll direction, and connector adv quantum pulse
     sens.card_mode = 3u8
     sens.enabled = false
     assert emit_card_sub_beam(mut buf.view_of_mut(), 0u64, sens, cam, 4.0f32) == 2u32
-    let .Some(sens_halo) = gpu.read_beam_segment_le(buf.view_of(), 0u64) else {
+    let .Some(sens_halo) = marrow.read_beam_segment_le(buf.view_of(), 0u64) else {
         assert false
         return
     }
-    assert sens_halo.rgba_start == gpu.pack_rgba_le(0x003F00FFu32)
+    assert sens_halo.rgba_start == marrow.pack_rgba_le(0x003F00FFu32)
 
     // Empty card emits nothing.
     let empty_c: CardFaceBeam = ext
@@ -298,24 +298,24 @@ test "card sub-beams, dimming, scroll direction, and connector adv quantum pulse
 
     let adv_off: AdvQuantumBeam = AdvQuantumBeam { block_pos: [2.0f64, 64.0f64, 2.0f64], facing: mesh.FACE_DOWN, rgba: BEAM_DEFAULT_RED_RGBA, wrench_alpha: 0u8, has_partner: false }
     assert emit_adv_quantum_beam(mut buf.view_of_mut(), 0u64, adv_off, cam, 0u64, 0.0f32, false) == 0u32
-    let cube_buf: Vec<u8> = Vec.filled<u8>(gpu.MESH_INSTANCE_BYTES, 0u8)
+    let cube_buf: Vec<u8> = Vec.filled<u8>(marrow.MESH_INSTANCE_BYTES, 0u8)
     assert !emit_adv_quantum_cube(mut cube_buf.view_of_mut(), 0u64, adv_off, cam, 0u64, 0.0f32)
 
     let adv_on: AdvQuantumBeam = adv_off
     adv_on.has_partner = true
     assert emit_adv_quantum_beam(mut buf.view_of_mut(), 0u64, adv_on, cam, 0u64, 0.0f32, false) == 2u32
-    let .Some(c0_seg) = gpu.read_beam_segment_le(buf.view_of(), 48u64) else {
+    let .Some(c0_seg) = marrow.read_beam_segment_le(buf.view_of(), 48u64) else {
         assert false
         return
     }
     assert emit_adv_quantum_beam(mut buf.view_of_mut(), 0u64, adv_on, cam, 40u64, 0.0f32, false) == 2u32
-    let .Some(c40_seg) = gpu.read_beam_segment_le(buf.view_of(), 48u64) else {
+    let .Some(c40_seg) = marrow.read_beam_segment_le(buf.view_of(), 48u64) else {
         assert false
         return
     }
     assert c40_seg.glow_or_dash > c0_seg.glow_or_dash
     assert emit_adv_quantum_cube(mut cube_buf.view_of_mut(), 0u64, adv_on, cam, 40u64, 0.0f32)
-    let .Some(cube) = gpu.read_mesh_instance_le(cube_buf.view_of(), 0u64) else {
+    let .Some(cube) = marrow.read_mesh_instance_le(cube_buf.view_of(), 0u64) else {
         assert false
         return
     }
@@ -323,7 +323,7 @@ test "card sub-beams, dimming, scroll direction, and connector adv quantum pulse
     assert lt_approx(cube.rel_pos_sx[1], 64.75f32, 0.0002f32)
 
     // Wrench selection box emits 12 wireframe edges.
-    let wb: gpu.WireframeBuilder = gpu.WireframeBuilder.with_capacity(12u64)
+    let wb: marrow.WireframeBuilder = marrow.WireframeBuilder.with_capacity(12u64)
     wb.begin(cam)
     emit_wrench_selection_box(mut wb, [0.0f64, 65.0f64, 0.0f64], true)
     assert wb.segment_count == 12u32

@@ -134,8 +134,8 @@ priv fn lia_make_ev(
 priv fn lia_bytes_has_nonfinite_beam(buf: [u8], segs: u32) -> bool {
     let i: u64 = 0u64
     while i < segs.to_u64() {
-        let off: u64 = i * gpu.BEAM_SEGMENT_BYTES
-        if gpu.read_beam_segment_le(buf, off) is .Some(g) {
+        let off: u64 = i * marrow.BEAM_SEGMENT_BYTES
+        if marrow.read_beam_segment_le(buf, off) is .Some(g) {
             if !std.f32.is_finite(g.rel_start[0])
                 || !std.f32.is_finite(g.rel_start[1])
                 || !std.f32.is_finite(g.rel_start[2])

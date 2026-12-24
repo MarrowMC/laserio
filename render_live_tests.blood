@@ -109,7 +109,7 @@ priv layer LrltCountingGpu(c: std.sync.Shared<std.sync.Mutex<LrltGpuCounts>>): m
             }
             st.total_vert_bytes += vlen.to_u32()
             st.total_indices += ilen.to_u32()
-            if (flags & gpu.MESH_FLAG_UNSHADED.to_u32()) != 0u32 {
+            if (flags & marrow.MESH_FLAG_UNSHADED.to_u32()) != 0u32 {
                 st.unshaded_uploads += 1u32
             }
             if st.deny_register { 0u32 } else { st.upload_calls }
@@ -521,7 +521,7 @@ test "render_live_linked_beams_colors_dim_filter_culling_and_wrench" {
             let c_ok: bool = b1.additive
                 && b1.segments.len() == 1u64
                 && lrlt_approx(b1.segments[0u64].width, BEAM_LINK_CORE_WIDTH, 0.0001f32)
-                && (b1.segments[0u64].rgba_start & 0x00FF_FFFFu32) == (gpu.pack_rgba_le(custom_rgba) & 0x00FF_FFFFu32)
+                && (b1.segments[0u64].rgba_start & 0x00FF_FFFFu32) == (marrow.pack_rgba_le(custom_rgba) & 0x00FF_FFFFu32)
             let l_ok: bool = ss.beam_draws.len() == 1u64
                 && !ss.beam_draws[0u64].additive
                 && ss.beam_draws[0u64].segments.len() == LIO_WRENCH_BOX_SEGMENTS.to_u64()
@@ -575,7 +575,7 @@ test "render_live_transfer_pulse_particles_and_window_decay" {
     let is_cyan: bool = std.sync.Shared.with_mutex<marrow.SimState, bool>(sim, |mut ss: marrow.SimState| -> bool {
         ss.volumetric_beams.len() == 2u64
             && (ss.volumetric_beams[1u64].segments[0u64].rgba_start & 0x00FF_FFFFu32)
-                == (gpu.pack_rgba_le(LIO_BEAM_ACTIVE_CYAN_RGBA) & 0x00FF_FFFFu32)
+                == (marrow.pack_rgba_le(LIO_BEAM_ACTIVE_CYAN_RGBA) & 0x00FF_FFFFu32)
     })
     assert is_cyan
 
@@ -751,7 +751,7 @@ test "render_live_default_red_disabled_plate_redstone_and_edge_cases" {
     let (red_ok, conn_box_ok): (bool, bool) = std.sync.Shared.with_mutex<marrow.SimState, (bool, bool)>(sim, |mut ss: marrow.SimState| -> (bool, bool) {
         let r: bool = ss.volumetric_beams.len() == 2u64
             && (ss.volumetric_beams[1u64].segments[0u64].rgba_start & 0x00FF_FFFFu32)
-                == (gpu.pack_rgba_le(LIO_BEAM_DEFAULT_RED_RGBA) & 0x00FF_FFFFu32)
+                == (marrow.pack_rgba_le(LIO_BEAM_DEFAULT_RED_RGBA) & 0x00FF_FFFFu32)
         let seg0: marrow.BeamSegment = ss.beam_draws[0u64].segments[0u64]
         let edge_x: f32 = std.f32.abs(seg0.rel_end[0] - seg0.rel_start[0])
         (r, lrlt_approx(edge_x, BEAM_WRENCH_CONN_SCALE.to_f32(), 0.001f32))
@@ -842,7 +842,7 @@ test "render_live_v32_all_29_slots_and_release_gpu_handles" {
                     if vl != 85u64 * 4u64 * 32u64 || il != 85u64 * 6u64 { valid = false }
                     seen = seen | 8u32
                 }
-                if (ss.mesh_uploads[i].flags & gpu.MESH_FLAG_UNSHADED.to_u32()) != 0u32 {
+                if (ss.mesh_uploads[i].flags & marrow.MESH_FLAG_UNSHADED.to_u32()) != 0u32 {
                     unsh += 1u32
                 }
                 i += 1u64

@@ -2,19 +2,19 @@ namespace laserio
 
 // Zero-allocation 3D depth-occluded laser beam emitter for LaserIO.
 //
-// Serializes tightly packed 48-byte `gpu.BeamSegment` records (and 64-byte
-// `gpu.MeshInstance` records for the pulsing `LaserConnectorAdv` quantum cube)
+// Serializes tightly packed 48-byte `marrow.BeamSegment` records (and 64-byte
+// `marrow.MeshInstance` records for the pulsing `LaserConnectorAdv` quantum cube)
 // in camera-relative `f32` coordinates computed from `f64` world positions.
-// Every emitted laser omits `gpu.BEAM_XRAY_DASH` so solid geometry occludes
+// Every emitted laser omits `marrow.BEAM_XRAY_DASH` so solid geometry occludes
 // beams against the host hardware depth buffer during `HOOK_WORLD_RENDER_INSTANCED`.
 //
 // Private helpers in this file use the `lb_` prefix to avoid merge collisions.
 
-/// Number of `gpu.BeamSegment` records emitted per active dual-core beam (outer halo + inner core).
+/// Number of `marrow.BeamSegment` records emitted per active dual-core beam (outer halo + inner core).
 pub const BEAM_SEGMENTS_PER_DUAL: u32 = 2u32
 
 /// Byte footprint of one dual-core beam (`2 * 48 = 96` bytes).
-pub const BEAM_DUAL_BYTES: u64 = gpu.BEAM_SEGMENT_BYTES * 2u64
+pub const BEAM_DUAL_BYTES: u64 = marrow.BEAM_SEGMENT_BYTES * 2u64
 
 /// Default LaserIO crimson beam color in canonical `0xRRGGBBAA` order (`0xFF2020FF`).
 pub const BEAM_DEFAULT_RED_RGBA: u32 = 0xFF2020FFu32
@@ -210,7 +210,7 @@ pub struct BeamBatch {
 /// Allocates a `BeamBatch` once with backing space for `cap_segments` (`cap_segments * 48 B`).
 pub fn BeamBatch.with_capacity(cap_segments: u64) -> BeamBatch {
     BeamBatch {
-        bytes: Vec.filled<u8>(cap_segments * gpu.BEAM_SEGMENT_BYTES, 0u8),
+        bytes: Vec.filled<u8>(cap_segments * marrow.BEAM_SEGMENT_BYTES, 0u8),
         capacity_segments: cap_segments,
         segment_count: 0u32,
     }
@@ -223,12 +223,12 @@ pub fn BeamBatch.reset(mut batch: BeamBatch) {
 
 /// Returns the tightly packed byte count of currently emitted segments (`segment_count * 48`).
 pub fn BeamBatch.used_bytes(batch: BeamBatch) -> u64 {
-    batch.segment_count.to_u64() * gpu.BEAM_SEGMENT_BYTES
+    batch.segment_count.to_u64() * marrow.BEAM_SEGMENT_BYTES
 }
 
 /// Returns a read-only view over the emitted `48 B`-aligned segment bytes (`0..used_bytes`).
 pub fn BeamBatch.active_slice(batch: BeamBatch) -> [u8] from { batch } {
-    let end: u64 = batch.segment_count.to_u64() * gpu.BEAM_SEGMENT_BYTES
+    let end: u64 = batch.segment_count.to_u64() * marrow.BEAM_SEGMENT_BYTES
     batch.bytes[0u64..end]
 }
 
@@ -241,7 +241,7 @@ pub fn BeamBatch.push_link(
     world_time: f32,
     holding_wrench: bool,
 ) -> u32 {
-    let off: u64 = batch.segment_count.to_u64() * gpu.BEAM_SEGMENT_BYTES
+    let off: u64 = batch.segment_count.to_u64() * marrow.BEAM_SEGMENT_BYTES
     let written: u32 = emit_link_beam(
         mut batch.bytes.view_of_mut(),
         off,
@@ -262,7 +262,7 @@ pub fn BeamBatch.push_card(
     cam_pos: [f64; 3],
     world_time: f32,
 ) -> u32 {
-    let off: u64 = batch.segment_count.to_u64() * gpu.BEAM_SEGMENT_BYTES
+    let off: u64 = batch.segment_count.to_u64() * marrow.BEAM_SEGMENT_BYTES
     let written: u32 = emit_card_sub_beam(mut batch.bytes.view_of_mut(), off, card, cam_pos, world_time)
     batch.segment_count += written
     written
@@ -278,7 +278,7 @@ pub fn BeamBatch.push_adv_quantum(
     partial_tick: f32,
     holding_wrench: bool,
 ) -> u32 {
-    let off: u64 = batch.segment_count.to_u64() * gpu.BEAM_SEGMENT_BYTES
+    let off: u64 = batch.segment_count.to_u64() * marrow.BEAM_SEGMENT_BYTES
     let written: u32 = emit_adv_quantum_beam(
         mut batch.bytes.view_of_mut(),
         off,
@@ -601,7 +601,7 @@ pub fn emit_adv_quantum_beam(
     BEAM_SEGMENTS_PER_DUAL
 }
 
-/// Serializes one `64 B` fullbright `gpu.MeshInstance` for a paired `LaserConnectorAdv`'s
+/// Serializes one `64 B` fullbright `marrow.MeshInstance` for a paired `LaserConnectorAdv`'s
 /// pulsing quantum cube into `out` at `off`. Returns `false` when unpaired or out of space.
 pub fn emit_adv_quantum_cube(
     mut out: [u8],
@@ -614,7 +614,7 @@ pub fn emit_adv_quantum_cube(
     if !spec.has_partner {
         return false
     }
-    if off > out.len() || out.len() - off < gpu.MESH_INSTANCE_BYTES {
+    if off > out.len() || out.len() - off < marrow.MESH_INSTANCE_BYTES {
         return false
     }
     if !lb_vec3_finite_f64(cam_pos) || !lb_vec3_finite_f64(spec.block_pos) {
@@ -631,23 +631,23 @@ pub fn emit_adv_quantum_cube(
     }
     let scale: f32 = adv_quantum_pulse_scale(world_time_ticks, partial_tick)
     let wave: f32 = adv_quantum_pulse_wave(world_time_ticks, partial_tick)
-    let emissive: u8 = gpu.encode_hdr_q3_5(2.0f32 + 2.5f32 * wave)
-    let inst: gpu.MeshInstance = gpu.MeshInstance {
+    let emissive: u8 = marrow.encode_hdr_q3_5(2.0f32 + 2.5f32 * wave)
+    let inst: marrow.MeshInstance = marrow.MeshInstance {
         rel_pos_sx: [0.0f32, 0.0f32, 0.0f32, scale],
         quat: [0.0f32, 0.0f32, 0.0f32, 1.0f32],
         scale_yz: [scale, scale],
         uv_rect: [0u16, 0u16, 65535u16, 65535u16],
-        rgba_le: gpu.pack_rgba_le((spec.rgba & 0xFFFFFF00u32) | 0xFFu32),
+        rgba_le: marrow.pack_rgba_le((spec.rgba & 0xFFFFFF00u32) | 0xFFu32),
         light_mat: [LB_LIGHT_FULL, LB_LIGHT_FULL, emissive, LB_AO_FULL],
-        meta: [0u16, 0u16, gpu.MESH_FLAG_UNSHADED, 0u16],
+        meta: [0u16, 0u16, marrow.MESH_FLAG_UNSHADED, 0u16],
     }
-    gpu.write_mesh_instance_le(mut out, off, inst, tip, cam_pos)
+    marrow.write_mesh_instance_le(mut out, off, inst, tip, cam_pos)
     true
 }
 
 /// Appends the translucent green 12-edge `LaserWrench` selection box around `block_pos`
 /// (`scale = 0.625` for `LaserNode`, `0.375` for `LaserConnector` / `LaserConnectorAdv`).
-pub fn emit_wrench_selection_box(mut b: gpu.WireframeBuilder, block_pos: [f64; 3], is_node: bool) {
+pub fn emit_wrench_selection_box(mut b: marrow.WireframeBuilder, block_pos: [f64; 3], is_node: bool) {
     if !lb_vec3_finite_f64(block_pos) {
         return
     }
@@ -655,7 +655,7 @@ pub fn emit_wrench_selection_box(mut b: gpu.WireframeBuilder, block_pos: [f64; 3
     let cx: f64 = block_pos[0] + 0.5f64
     let cy: f64 = block_pos[1] + 0.5f64
     let cz: f64 = block_pos[2] + 0.5f64
-    gpu.push_line_box(mut b, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half, BEAM_WRENCH_BOX_RGBA, 1.5f32)
+    marrow.push_line_box(mut b, cx - half, cy - half, cz - half, cx + half, cy + half, cz + half, BEAM_WRENCH_BOX_RGBA, 1.5f32)
 }
 
 /// Emits an entire frame of connecting links (deduplicating undirected pairs so each edge
@@ -780,28 +780,28 @@ priv fn lb_write_dual_beam(
     core_rgba: u32,
     u_scroll: u16,
 ) {
-    let halo_le: u32 = gpu.pack_rgba_le(halo_rgba)
-    let core_le: u32 = gpu.pack_rgba_le(core_rgba)
-    let halo: gpu.BeamSegment = gpu.BeamSegment {
+    let halo_le: u32 = marrow.pack_rgba_le(halo_rgba)
+    let core_le: u32 = marrow.pack_rgba_le(core_rgba)
+    let halo: marrow.BeamSegment = marrow.BeamSegment {
         rel_start,
         width: halo_w,
         rel_end,
         glow_or_dash: halo_glow,
         rgba_start: halo_le,
         rgba_end: halo_le,
-        uv_flags: [gpu.BEAM_WORLD_WIDTH, u_scroll, LB_DEFAULT_V_SCALE, 0u16],
+        uv_flags: [marrow.BEAM_WORLD_WIDTH, u_scroll, LB_DEFAULT_V_SCALE, 0u16],
     }
-    let core: gpu.BeamSegment = gpu.BeamSegment {
+    let core: marrow.BeamSegment = marrow.BeamSegment {
         rel_start,
         width: core_w,
         rel_end,
         glow_or_dash: core_glow,
         rgba_start: core_le,
         rgba_end: core_le,
-        uv_flags: [gpu.BEAM_WORLD_WIDTH | gpu.BEAM_ADDITIVE_HDR, u_scroll, LB_DEFAULT_V_SCALE, 0u16],
+        uv_flags: [marrow.BEAM_WORLD_WIDTH | marrow.BEAM_ADDITIVE_HDR, u_scroll, LB_DEFAULT_V_SCALE, 0u16],
     }
-    gpu.write_beam_segment_le(mut out, off, halo)
-    gpu.write_beam_segment_le(mut out, off + gpu.BEAM_SEGMENT_BYTES, core)
+    marrow.write_beam_segment_le(mut out, off, halo)
+    marrow.write_beam_segment_le(mut out, off + marrow.BEAM_SEGMENT_BYTES, core)
 }
 
 // ---------------------------------------------------------------------------
