@@ -254,8 +254,8 @@ test "vertical_slice end-to-end laserio transfer, container sessions, hopper gua
     let env_roundtrip_ok: bool = false
 
     provide { marrow.SimHost(sim) } {
-        let _ = marrow.World.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_cobble, 16i64, false)
-        let _ = marrow.World.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_pick, 1i64, false)
+        let _ = LaserWorldIo.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_cobble, 16i64, false)
+        let _ = LaserWorldIo.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_pick, 1i64, false)
 
         // While Node A WEST is wrench-disabled, nothing transfers despite REDSTONE_IGNORE!
         let st_dis: StepStats = LaserWorld.step_live(mut w, meta)
@@ -267,7 +267,7 @@ test "vertical_slice end-to-end laserio transfer, container sessions, hopper gua
         moved_after_enable = st_en.units_moved
 
         let buf_a: [resource.ResourceStack; 8] = [resource.stack_empty(); 8]
-        let na_cnt: u32 = marrow.World.storage_list(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, mut buf_a)
+        let na_cnt: u32 = LaserWorldIo.storage_list(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, mut buf_a)
         let ia: u64 = 0u64
         while ia < na_cnt.to_u64() {
             if resource.key_matches(buf_a[ia].key, rk_pick, false) {
@@ -280,7 +280,7 @@ test "vertical_slice end-to-end laserio transfer, container sessions, hopper gua
         }
 
         let buf_b: [resource.ResourceStack; 8] = [resource.stack_empty(); 8]
-        let nb_cnt: u32 = marrow.World.storage_list(0i32, 9i32, 64i32, 0i32, mesh.FACE_WEST, mut buf_b)
+        let nb_cnt: u32 = LaserWorldIo.storage_list(0i32, 9i32, 64i32, 0i32, mesh.FACE_WEST, mut buf_b)
         assert nb_cnt == 1u32
         chest_b_pick_meta = resource_key_meta_id(buf_b[0u64].key)
         chest_b_pick_amt = buf_b[0u64].amount

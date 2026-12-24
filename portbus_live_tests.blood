@@ -380,11 +380,11 @@ test "portbus_live_vanilla_fallback_mixed_and_boundary_safety" {
         // Direct stateless LaserWorldV2 boundary checks: i32 overflow, I64_MIN, and simulate=true.
         provide { LaserWorldV2(0u64) } {
             let i64_min: i64 = -resource.I64_MAX - 1i64
-            let r_ovf: marrow.TransferResult = marrow.World.storage_transfer(0i32, 2147483647i32, 0i32, 0i32, mesh.FACE_EAST, rk_iron, -4i64, false)
+            let r_ovf: marrow.TransferResult = LaserWorldIo.storage_transfer(0i32, 2147483647i32, 0i32, 0i32, mesh.FACE_EAST, rk_iron, -4i64, false)
             assert r_ovf.moved == 0i64
-            let r_min: marrow.TransferResult = marrow.World.storage_transfer(0i32, 0i32, 65i32, 0i32, mesh.FACE_DOWN, rk_gold, i64_min, true)
+            let r_min: marrow.TransferResult = LaserWorldIo.storage_transfer(0i32, 0i32, 65i32, 0i32, mesh.FACE_DOWN, rk_gold, i64_min, true)
             assert r_min.moved == -5i64 && r_min.simulated
-            let r_sim_ins: marrow.TransferResult = marrow.World.storage_transfer(0i32, 4i32, 63i32, 0i32, mesh.FACE_UP, rk_copper, 20i64, true)
+            let r_sim_ins: marrow.TransferResult = LaserWorldIo.storage_transfer(0i32, 4i32, 63i32, 0i32, mesh.FACE_UP, rk_copper, 20i64, true)
             assert r_sim_ins.moved == 20i64 && r_sim_ins.remaining == 0i64 && r_sim_ins.simulated
         }
         reset_live_state()
@@ -486,7 +486,7 @@ test "portbus_live_shadowing_unsided_alias_and_hash_conventions" {
         let _ = marrow.WorldWrite.storage_transfer(0i32, 20i32, 64i32, 0i32, mesh.FACE_EAST, rk_water, 810i64, false)
         let listed: [resource.ResourceStack; 8] = [resource.stack_empty(); 8]
         let cnt: u32 = provide { LaserWorldV2(0u64) } {
-            marrow.World.storage_list(0i32, 20i32, 64i32, 0i32, mesh.FACE_EAST, mut listed)
+            LaserWorldIo.storage_list(0i32, 20i32, 64i32, 0i32, mesh.FACE_EAST, mut listed)
         }
         assert cnt == 1u32 && listed[0u64].key == rk_water && listed[0u64].amount == 810i64
     }
