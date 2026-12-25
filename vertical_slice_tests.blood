@@ -847,6 +847,11 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHost" {
     marrow.sim_push_packet(sim2, ch_interact, 1u32, ev_open1)
     provide { marrow.SimHost(sim2) } {
         on_init()
+        assert marrow.WorldWrite.set_player_slot(1u32, 0u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_HOLDER, 0u32),
+            amount: 1i64,
+            aux_val: 0u64,
+        })
         on_block_place()
         on_item_action()
         assert live_state_snapshot().holder_active

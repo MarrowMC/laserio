@@ -667,8 +667,21 @@ test "gui_sdk_holder_screen_auto_pull_and_stacked_card_lock" {
     provide { marrow.SimHost(sim) } {
         reset_live_state()
         on_init()
+        assert marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_HOLDER, 0u32),
+            amount: 1i64,
+            aux_val: 0u64,
+        })
         assert live_state_deposit_holder(ITEM_CARD_ITEM, 3u8) == 3u8
         assert live_state_deposit_holder(ITEM_CARD_FLUID, 1u8) == 1u8
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                st.holder_slot = 0u16
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
         live_state_open_holder_screen(pid)
     }
 
