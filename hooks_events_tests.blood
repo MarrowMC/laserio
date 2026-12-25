@@ -931,28 +931,7 @@ priv fn het_can_encode_node(nid: u32) -> bool needs { marrow.Save } {
 priv layer HetDropQuotaWorldWrite(
     s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
     quota: std.sync.Shared<std.sync.Mutex<i64>>,
-): marrow.WorldWrite {
-    fn set_block(dim: i32, x: i32, y: i32, z: i32, state_id: u32) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_block(dim, x, y, z, state_id) }
-    }
-    fn fill_box(dim: i32, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, state_id: u32) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.fill_box(dim, x0, y0, z0, x1, y1, z1, state_id) }
-    }
-    fn spawn_entity(def_id: u32, dim: i32, pos: marrow.Vec3d, half_w: f32, height: f32, max_hp: f32) -> ai.EntityId {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.spawn_entity(def_id, dim, pos, half_w, height, max_hp) }
-    }
-    fn apply_damage(target: ai.EntityId, damage_type: u64, amount: f32, attacker: ai.EntityId) -> marrow.DamageEvent {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.apply_damage(target, damage_type, amount, attacker) }
-    }
-    fn play_sound(sound_hash: u64, voice_id: u64, dim: i32, pos: marrow.Vec3d, volume: f32, pitch: f32, flags: u16) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.play_sound(sound_hash, voice_id, dim, pos, volume, pitch, flags) }
-    }
-    fn set_player_slot(player_id: u32, slot: u16, stack: marrow.StackHandle) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_player_slot(player_id, slot, stack) }
-    }
-    fn set_carried(player_id: u32, stack: marrow.StackHandle) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_carried(player_id, stack) }
-    }
+): marrow.WorldWrite needs { marrow.WorldWrite } {
     fn drop_item(dim: i32, pos: marrow.Vec3d, stack: resource.ResourceStack) -> ai.EntityId {
         let allow: bool = std.sync.Shared.with_mutex<i64, bool>(quota, |mut q: i64| -> bool {
             if q > 0i64 {
@@ -967,42 +946,7 @@ priv layer HetDropQuotaWorldWrite(
         }
         provide { marrow.SimHost(s) } { marrow.WorldWrite.drop_item(dim, pos, stack) }
     }
-    fn storage_transfer(dim: i32, x: i32, y: i32, z: i32, face: u8, key: resource.ResourceKey, signed_delta: i64, simulate: bool) -> marrow.TransferResult {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.storage_transfer(dim, x, y, z, face, key, signed_delta, simulate) }
-    }
-    fn mark_section_dirty(dim: i32, sx: i32, sy: i32, sz: i32) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.mark_section_dirty(dim, sx, sy, sz) }
-    }
-    fn open_screen(player_id: u32, screen_id: u16, dim: i32, x: i32, y: i32, z: i32) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.open_screen(player_id, screen_id, dim, x, y, z) }
-    }
-    fn port_register(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, access: u8, capacity: i64) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_register(dim, x, y, z, face, domain, access, capacity) }
-    }
-    fn port_unregister(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_unregister(dim, x, y, z, face, domain) }
-    }
-    fn port_insert(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64, simulate: bool) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_insert(dim, x, y, z, face, domain, resource_hash, meta_id, amount, simulate) }
-    }
-    fn port_extract(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64, simulate: bool) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_extract(dim, x, y, z, face, domain, resource_hash, meta_id, max_amount, simulate) }
-    }
-    fn port_transfer(src_dim: i32, sx: i32, sy: i32, sz: i32, sface: u8, dst_dim: i32, dx: i32, dy: i32, dz: i32, dface: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_transfer(src_dim, sx, sy, sz, sface, dst_dim, dx, dy, dz, dface, domain, resource_hash, meta_id, max_amount) }
-    }
-    fn player_effect(player_entity_id: u64, effect_hash: u64, duration_ticks: i32, amplifier: u8, ambient: bool, show_particles: bool) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.player_effect(player_entity_id, effect_hash, duration_ticks, amplifier, ambient, show_particles) }
-    }
-    fn port_sync_state(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_sync_state(dim, x, y, z, face, domain, resource_hash, meta_id, amount) }
-    }
-    fn close_screen() -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.close_screen(marrow.LOCAL_PLAYER_ID) }
-    }
-    fn component_intern(meta_id: u32, payload: [u8]) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.component_intern(meta_id, payload) }
-    }
+    ..
 }
 
 test "hooks_events_break_node_refuses_when_mcp1_table_full" {
