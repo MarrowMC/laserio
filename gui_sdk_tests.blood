@@ -479,6 +479,33 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     }
 }
 
+priv fn lgst_open_bound_filter(pid: u32, filter_kind: u8) -> bool needs { marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let fiid: u32 = filter_item_id_for_kind(filter_kind)
+    if !marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
+        key: mod_item_resource_key(fiid, 0u32),
+        amount: 1i64,
+        aux_val: 0u64,
+    }) {
+        return false
+    }
+    if !live_state_open_filter_screen(FILTER_NONE_ID, filter_kind, pid) {
+        return false
+    }
+    match lhk_acquire_live_state() {
+        .Busy => false,
+        .Ready { handle, persisted, state } => {
+            let st: LaserLiveState = move state
+            st.held_edit_slot = 0u16
+            st.held_edit_kind = LHK_HELD_FILTER
+            st.held_edit_item_id = fiid
+            st.held_edit_meta_id = component.META_ID_EMPTY
+            st.held_edit_dirty = false
+            lhk_release_live_state(handle, persisted, move st)
+            true
+        }
+    }
+}
+
 test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
@@ -491,7 +518,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
 
     // 1. FilterBasic + JEI ghost drag green highlight & drop.
     provide { marrow.SimHost(sim) } {
-        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid)
+        assert lgst_open_bound_filter(pid, FILTER_BASIC)
     }
     marrow.sim_advance_frame(sim)
     let item_h: u64 = content.CanonicalKey.item("minecraft", "diamond").id_hash
@@ -528,7 +555,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
 
     // 3. FilterCount forced Allow & 4096 cap.
     provide { marrow.SimHost(sim) } {
-        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_COUNT, pid)
+        assert lgst_open_bound_filter(pid, FILTER_COUNT)
     }
     marrow.sim_advance_frame(sim)
     lgst_set_drag(sim, marrow.DragPayload { kind: marrow.DRAG_KIND_ITEM, key: item_h, meta_hash: 0u64, amount: 99_999i64 })
@@ -548,7 +575,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
         live_state_add_catalog_tag(iron_rk, 101u32)
         live_state_add_catalog_tag(iron_rk, 202u32)
         assert live_state_set_filter_inspect(iron_rk.bits, 0u32)
-        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_TAG, pid)
+        assert lgst_open_bound_filter(pid, FILTER_TAG)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_set_key(sim, marrow.KEY_LEFT_SHIFT, true)
@@ -580,7 +607,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     let mod_rk: resource.ResourceKey = canonical_key_to_resource(mod_ck, 0u32)
     provide { marrow.SimHost(sim) } {
         live_state_set_catalog_mod(mod_rk, 42u16)
-        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_MOD, pid)
+        assert lgst_open_bound_filter(pid, FILTER_MOD)
     }
     marrow.sim_advance_frame(sim)
     lgst_set_drag(sim, marrow.DragPayload { kind: marrow.DRAG_KIND_ITEM, key: mod_ck.id_hash, meta_hash: 0u64, amount: 1i64 })
@@ -602,7 +629,7 @@ test "gui_sdk_filter_screen_all_5_types_and_ghost_drag" {
     assert meta_id != 0u32
     provide { marrow.SimHost(sim) } {
         assert live_state_set_filter_inspect(iron_rk.bits, meta_id)
-        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_NBT, pid)
+        assert lgst_open_bound_filter(pid, FILTER_NBT)
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.filter.cand_0")

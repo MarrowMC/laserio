@@ -771,6 +771,33 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
     assert lct_live_mesh_count(sim) == 0u64
 }
 
+priv fn lct_open_bound_filter(pid: u32, filter_kind: u8) -> bool needs { marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let fiid: u32 = filter_item_id_for_kind(filter_kind)
+    if !marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
+        key: mod_item_resource_key(fiid, 0u32),
+        amount: 1i64,
+        aux_val: 0u64,
+    }) {
+        return false
+    }
+    if !live_state_open_filter_screen(FILTER_NONE_ID, filter_kind, pid) {
+        return false
+    }
+    match lhk_acquire_live_state() {
+        .Busy => false,
+        .Ready { handle, persisted, state } => {
+            let st: LaserLiveState = move state
+            st.held_edit_slot = 0u16
+            st.held_edit_kind = LHK_HELD_FILTER
+            st.held_edit_item_id = fiid
+            st.held_edit_meta_id = component.META_ID_EMPTY
+            st.held_edit_dirty = false
+            lhk_release_live_state(handle, persisted, move st)
+            true
+        }
+    }
+}
+
 test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
@@ -798,7 +825,7 @@ test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     assert nbt_mid != 0u32
 
     // 1. FilterBasic via "marrow:ghost_set" (plus clear).
-    provide { marrow.SimHost(sim) } { assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid) }
+    provide { marrow.SimHost(sim) } { assert lct_open_bound_filter(pid, FILTER_BASIC) }
     marrow.sim_push_packet(sim, ch_ghost, pid, lct_encode_ghost_set(pid.to_u64(), SCREEN_ID_FILTER, 0u32, 2u16, h_dia, 1i32, 0u32))
     provide { marrow.SimHost(sim) } {
         on_net_c2s()
@@ -811,7 +838,7 @@ test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     }
 
     // 2. FilterCount via "marrow:ghost_set" (clamps count).
-    provide { marrow.SimHost(sim) } { assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_COUNT, pid) }
+    provide { marrow.SimHost(sim) } { assert lct_open_bound_filter(pid, FILTER_COUNT) }
     marrow.sim_push_packet(sim, ch_ghost, pid, lct_encode_ghost_set(pid.to_u64(), SCREEN_ID_FILTER, 0u32, 0u16, h_emerald, 128i32, 0u32))
     provide { marrow.SimHost(sim) } {
         on_net_c2s()
@@ -820,7 +847,7 @@ test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     }
 
     // 3. FilterMod via "marrow:ghost_set".
-    provide { marrow.SimHost(sim) } { assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_MOD, pid) }
+    provide { marrow.SimHost(sim) } { assert lct_open_bound_filter(pid, FILTER_MOD) }
     marrow.sim_push_packet(sim, ch_ghost, pid, lct_encode_ghost_set(pid.to_u64(), SCREEN_ID_FILTER, 0u32, 1u16, h_osmium, 1i32, 0u32))
     provide { marrow.SimHost(sim) } {
         on_net_c2s()
@@ -829,7 +856,7 @@ test "hooks_v2_complete_ghost_set_all_five_filters_and_carried_return" {
     }
 
     // 4. FilterTag inspect slot via "marrow:ghost_set" (slot 15) + Shift++ adds MTAG candidate.
-    provide { marrow.SimHost(sim) } { assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_TAG, pid) }
+    provide { marrow.SimHost(sim) } { assert lct_open_bound_filter(pid, FILTER_TAG) }
     marrow.sim_push_packet(sim, ch_ghost, pid, lct_encode_ghost_set(pid.to_u64(), SCREEN_ID_FILTER, 0u32, FILTER_SLOT_INSPECT, h_dia, 1i32, 0u32))
     provide { marrow.SimHost(sim) } { on_net_c2s() }
     marrow.sim_advance_frame(sim)
@@ -1403,7 +1430,7 @@ test "hooks_v2_complete_ghost_set_yields_when_no_screen_open" {
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
 
         // 3. Once a LaserIO filter screen is open, drain and apply `marrow:ghost_set` as before.
-        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid)
+        assert lct_open_bound_filter(pid, FILTER_BASIC)
         let own_pkt: [u8; 35] = lct_encode_ghost_set(pid.to_u64(), SCREEN_ID_FILTER, 0u32, 1u16, h_dia, 1i32, 0u32)
         marrow.sim_push_packet(sim, ch_ghost, pid, own_pkt)
         on_net_c2s()
