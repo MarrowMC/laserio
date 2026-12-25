@@ -13083,6 +13083,12 @@ priv fn lhk_reset_transient_session_state(mut st: LaserLiveState) {
     st.port_sync_epoch = 0u64
     st.total_units_moved = 0i64
     st.holding_wrench = false
+    st.prev_esc_down = false
+    st.esc_tap_latched = false
+    st.esc_tap_latched_tick = 0u64
+    st.prev_e_down = false
+    st.e_tap_latched = false
+    st.e_tap_latched_tick = 0u64
     lhk_close_screen(mut st)
 }
 
@@ -14226,9 +14232,11 @@ priv fn lhk_apply_ghost_set_c2s(
 
 /// Hook entrypoint for `HOOK_NET_C2S`: drains `LASER_NET_CHANNEL_C2S` packets
 /// (fixed `LaserC2sPacket` and variable-length `FilterDefC2sPacket`) and
-/// `LASER_NET_CHANNEL_SLOT` `LaserSlotActionPkt` clicks, dispatches them through
-/// `apply_laserio_c2s` / `apply_filter_def_c2s` / `storage.apply_click`, and
-/// broadcasts resulting S2C updates via `marrow.Net`.
+/// `LASER_NET_CHANNEL_SLOT` `LaserSlotActionPkt` clicks, plus shared
+/// `LASER_NET_CHANNEL_GHOST_SET` packets only while a LaserIO screen is open and
+/// not pending close. Dispatches them through `apply_laserio_c2s` /
+/// `apply_filter_def_c2s` / `storage.apply_click` and broadcasts resulting S2C
+/// updates via `marrow.Net`.
 pub fn on_net_c2s() needs {
     marrow.Core,
     marrow.WorldRead,
@@ -14415,20 +14423,24 @@ pub fn on_net_c2s() needs {
                 scount += 1u64
             }
 
-            let ch_ghost: u64 = marrow.channel_hash(LASER_NET_CHANNEL_GHOST_SET)
-            let gbuf: [u8; 40] = [0u8; 40]
-            let gcount: u64 = 0u64
-            while gcount < LHK_MAX_PACKETS_PER_HOOK {
-                let .Some((sender_id, total_u32)) = marrow.Net.recv(ch_ghost, mut gbuf) else {
-                    break
-                }
-                let total: u64 = total_u32.to_u64()
-                if total == LHK_GHOST_SET_BYTES {
-                    if lhk_decode_ghost_set_c2s(gbuf[0u64..total]) is .Some(gpkt) {
-                        let _: bool = lhk_apply_ghost_set_c2s(mut st, sender_id, gpkt)
+            // `marrow:ghost_set` is shared across mods and `Net.recv` pops destructively.
+            // Only drain it while a LaserIO screen is open and not pending close.
+            if st.active_screen_kind != LIVE_SCREEN_NONE && !st.pending_srv_close {
+                let ch_ghost: u64 = marrow.channel_hash(LASER_NET_CHANNEL_GHOST_SET)
+                let gbuf: [u8; 40] = [0u8; 40]
+                let gcount: u64 = 0u64
+                while gcount < LHK_MAX_PACKETS_PER_HOOK {
+                    let .Some((sender_id, total_u32)) = marrow.Net.recv(ch_ghost, mut gbuf) else {
+                        break
                     }
+                    let total: u64 = total_u32.to_u64()
+                    if total == LHK_GHOST_SET_BYTES {
+                        if lhk_decode_ghost_set_c2s(gbuf[0u64..total]) is .Some(gpkt) {
+                            let _: bool = lhk_apply_ghost_set_c2s(mut st, sender_id, gpkt)
+                        }
+                    }
+                    gcount += 1u64
                 }
-                gcount += 1u64
             }
         }
     }
