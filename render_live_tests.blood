@@ -446,7 +446,7 @@ test "render_live_simhost_node_all_six_connectors_adv_and_lazy_cache" {
             i += 1u64
         }
         let po: bool = ss.particle_draws.len() == 1u64
-            && ss.particle_draws[0u64].blend == LIO_PARTICLE_BLEND_ADDITIVE
+            && ss.particle_draws[0u64].blend == marrow.PARTICLE_BLEND_ADDITIVE.to_u8()
             && ss.particle_draws[0u64].instances_32b.len() == LIO_ADV_SHIMMER_PARTICLE_COUNT.to_u64() * 32u64
         (nz, po)
     })
