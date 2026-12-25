@@ -253,7 +253,7 @@ test "vertical_slice end-to-end laserio transfer, container sessions, hopper gua
     let chest_b_pick_amt: i64 = 0i64
     let env_roundtrip_ok: bool = false
 
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let _ = LaserWorldIo.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_cobble, 16i64, false)
         let _ = LaserWorldIo.storage_transfer(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, rk_pick, 1i64, false)
 
@@ -660,6 +660,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHost" {
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, true)
     provide { marrow.SimHost(sim) } {
         on_client_tick()
+        on_server_tick()
         let sc: LaserLiveSnapshot = live_state_snapshot()
         assert sc.active_screen_kind == LIVE_SCREEN_NONE && !sc.has_active_session
     }
@@ -695,7 +696,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHost" {
 
         on_server_tick()
         let st_tick: LaserLiveSnapshot = live_state_snapshot()
-        assert st_tick.tick_count == 1u64 && st_tick.total_units_moved == 4i64
+        assert st_tick.tick_count == 2u64 && st_tick.total_units_moved == 4i64
 
         let dst_slot: marrow.StackHandle = marrow.WorldRead.port_slot_get(0i32, 5i32, 64i32, 0i32, mesh.FACE_WEST, 0u16)
         assert dst_slot.amount == 4i64 && resource_key_meta_id(dst_slot.key) == 19u32
@@ -773,7 +774,7 @@ test "vertical_slice 0-arg SDK v2 hooks end-to-end on SimHost" {
         assert restored.present
         assert restored.node_count == 2u32
         assert restored.link_count == 1u32
-        assert restored.tick_count == 1u64
+        assert restored.tick_count == 2u64
         assert !restored.dirty
 
         let rn_a: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE

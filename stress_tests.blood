@@ -1559,7 +1559,7 @@ priv fn lst_live_amount(
     key: resource.ResourceKey,
 ) -> i64 {
     let (x, y, z): (i32, i32, i32) = lst_live_port_positions()[port]
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let buf: [resource.ResourceStack; 64] = [resource.stack_empty(); 64]
         let n: u32 = LaserWorldIo.storage_list(0i32, x, y, z, graph.DIR_UP, mut buf)
         live_count_exact_key(buf, n, key, true)
@@ -1646,7 +1646,7 @@ test "live networks conserve every item variant and all energy when transfers ar
             while fills < 3u64 {
                 let key: resource.ResourceKey = if port >= LST_FIRST_CELL_PORT { energy_key() } else { keys[lst_rng_below(mut rng, 4u64)] }
                 let amount: i64 = 1i64 + lst_rng_below(mut rng, 60u64).to_i64()
-                let _: marrow.TransferResult = provide { marrow.SimHost(sim) } {
+                let _: marrow.TransferResult = provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
                     LaserWorldIo.storage_transfer(0i32, x, y, z, graph.DIR_UP, key, amount, false)
                 }
                 fills += 1u64

@@ -215,6 +215,26 @@ priv fn lct_live_mesh_count(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>
     })
 }
 
+priv fn lct_mesh_len(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>) -> u64 {
+    std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 {
+        st.mesh_hashes.len()
+    })
+}
+
+priv fn lct_mesh_prefix_nonzero(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, prefix_len: u64) -> u64 {
+    std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| -> u64 {
+        let c: u64 = 0u64
+        let i: u64 = 0u64
+        while i < prefix_len && i < st.mesh_hashes.len() {
+            if st.mesh_hashes[i] != 0u64 {
+                c += 1u64
+            }
+            i += 1u64
+        }
+        c
+    })
+}
+
 priv fn lct_intern_card(c: CardConfig, move flt: Option<FilterDef>) -> u32 needs { marrow.Save } {
     let tmp: component.ComponentInternTable = component.ComponentInternTable.new()
     let .Some(mid) = encode_card_component_inline(mut tmp, c, flt) else {
@@ -346,7 +366,10 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
     while si < 5u64 {
         marrow.sim_advance_frame(sim)
         marrow.sim_set_slot_action(sim, slot_ids[si], marrow.SlotAction.QuickMove)
-        provide { marrow.SimHost(sim) } { on_hud_2d() }
+        provide { marrow.SimHost(sim) } {
+            on_hud_2d()
+            on_server_tick()
+        }
         si += 1u64
     }
 
@@ -375,6 +398,7 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
         on_hud_2d()
         assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_CONNECTOR
         on_client_tick()
+        on_server_tick()
     }
     marrow.sim_set_key(sim, marrow.KEY_ESCAPE, false)
     provide { marrow.SimHost(sim) } { on_client_tick() }
@@ -600,14 +624,20 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
     // QuickMove card from hotbar slot 7 (`inv_34`) into CardHolder + toggle Auto-Pull.
     marrow.sim_advance_frame(sim)
     marrow.sim_set_slot_action(sim, "inv_34", marrow.SlotAction.QuickMove)
-    provide { marrow.SimHost(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        on_server_tick()
+    }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.holder.auto")
     provide { marrow.SimHost(sim) } { on_hud_2d() }
     // Click X close button -> flushes MCP1 and invokes WorldWrite.close_screen(marrow.LOCAL_PLAYER_ID).
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.holder.close")
-    provide { marrow.SimHost(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        on_server_tick()
+    }
     let (h_open, h_sid, h_grab) = lct_screen_state(sim)
     assert !h_open && h_sid == 0u32 && h_grab
     let holder_mid_after: u32 = provide { marrow.SimHost(sim) } {
@@ -631,6 +661,7 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
         assert !live_state_snapshot().dirty
     }
     // Call on_world_load while old state still holds tracked PortBus endpoint + GPU meshes -> verifies cleanup.
+    let old_mesh_len: u64 = lct_mesh_len(sim)
     marrow.sim_set_active_mod_slot(sim, LCT_SLOT_LASERIO)
     provide { marrow.SimHost(sim) } {
         on_world_load()
@@ -638,7 +669,11 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
         let rs_after_load: u8 = live_state_redstone_get(0i32, 0i32, 64i32, 0i32)
         assert rs_after_load == 15u8
     }
-    assert lct_live_mesh_count(sim) == 0u64
+    // Cached GPU mesh handles are released on the next render hook after on_world_load.
+    provide { marrow.SimHost(sim) } {
+        on_world_render_instanced()
+    }
+    assert lct_mesh_prefix_nonzero(sim, old_mesh_len) == 0u64
     assert marrow.sim_port_get(sim, k_node_push).is_none()
 
     // Full reset_live_state -> on_world_load (simulating server restart).
@@ -679,7 +714,10 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
     }
     marrow.sim_advance_frame(sim)
     marrow.sim_click(sim, "laserio.holder.close")
-    provide { marrow.SimHost(sim) } { on_hud_2d() }
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        on_server_tick()
+    }
     let (h2_open, h2_sid, h2_grab) = lct_screen_state(sim)
     assert !h2_open && h2_sid == 0u32 && h2_grab
 

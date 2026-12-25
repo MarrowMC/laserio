@@ -1202,22 +1202,7 @@ priv fn lia_fault_cfg_new() -> LiaFaultCfg {
 priv layer LiaFaultyWorldWrite(
     s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
     fault: std.sync.Shared<std.sync.Mutex<LiaFaultCfg>>,
-): marrow.WorldWrite {
-    fn set_block(dim: i32, x: i32, y: i32, z: i32, state_id: u32) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.set_block(dim, x, y, z, state_id) }
-    }
-    fn fill_box(dim: i32, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, state_id: u32) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.fill_box(dim, x0, y0, z0, x1, y1, z1, state_id) }
-    }
-    fn spawn_entity(def_id: u32, dim: i32, pos: marrow.Vec3d, half_w: f32, height: f32, max_hp: f32) -> ai.EntityId {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.spawn_entity(def_id, dim, pos, half_w, height, max_hp) }
-    }
-    fn apply_damage(target: ai.EntityId, damage_type: u64, amount: f32, attacker: ai.EntityId) -> marrow.DamageEvent {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.apply_damage(target, damage_type, amount, attacker) }
-    }
-    fn play_sound(sound_hash: u64, voice_id: u64, dim: i32, pos: marrow.Vec3d, volume: f32, pitch: f32, flags: u16) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.play_sound(sound_hash, voice_id, dim, pos, volume, pitch, flags) }
-    }
+): marrow.WorldWrite needs { marrow.WorldWrite } {
     fn set_player_slot(player_id: u32, slot: u16, stack: marrow.StackHandle) -> bool {
         let mid: u32 = if stack.aux_val != 0u64 {
             (stack.aux_val & 0xFFFF_FFFFu64).to_u32()
@@ -1280,36 +1265,6 @@ priv layer LiaFaultyWorldWrite(
             marrow.WorldWrite.storage_transfer(dim, x, y, z, face, key, signed_delta, simulate)
         }
     }
-    fn mark_section_dirty(dim: i32, sx: i32, sy: i32, sz: i32) {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.mark_section_dirty(dim, sx, sy, sz) }
-    }
-    fn open_screen(player_id: u32, screen_id: u16, dim: i32, x: i32, y: i32, z: i32) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.open_screen(player_id, screen_id, dim, x, y, z) }
-    }
-    fn port_register(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, access: u8, capacity: i64) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_register(dim, x, y, z, face, domain, access, capacity) }
-    }
-    fn port_unregister(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_unregister(dim, x, y, z, face, domain) }
-    }
-    fn port_insert(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64, simulate: bool) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_insert(dim, x, y, z, face, domain, resource_hash, meta_id, amount, simulate) }
-    }
-    fn port_extract(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64, simulate: bool) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_extract(dim, x, y, z, face, domain, resource_hash, meta_id, max_amount, simulate) }
-    }
-    fn port_transfer(src_dim: i32, sx: i32, sy: i32, sz: i32, sface: u8, dst_dim: i32, dx: i32, dy: i32, dz: i32, dface: u8, domain: u8, resource_hash: u64, meta_id: u32, max_amount: i64) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_transfer(src_dim, sx, sy, sz, sface, dst_dim, dx, dy, dz, dface, domain, resource_hash, meta_id, max_amount) }
-    }
-    fn player_effect(player_entity_id: u64, effect_hash: u64, duration_ticks: i32, amplifier: u8, ambient: bool, show_particles: bool) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.player_effect(player_entity_id, effect_hash, duration_ticks, amplifier, ambient, show_particles) }
-    }
-    fn port_sync_state(dim: i32, x: i32, y: i32, z: i32, face: u8, domain: u8, resource_hash: u64, meta_id: u32, amount: i64) -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.port_sync_state(dim, x, y, z, face, domain, resource_hash, meta_id, amount) }
-    }
-    fn close_screen() -> bool {
-        provide { marrow.SimHost(s) } { marrow.WorldWrite.close_screen(marrow.LOCAL_PLAYER_ID) }
-    }
     fn component_intern(meta_id: u32, payload: [u8]) -> bool {
         let deny: bool = std.sync.Shared.with_mutex<LiaFaultCfg, bool>(fault, |mut cfg: LiaFaultCfg| -> bool {
             cfg.intern_events.push(LIA_EV_TAG_INTERN | meta_id.to_u64())
@@ -1320,6 +1275,7 @@ priv layer LiaFaultyWorldWrite(
         }
         provide { marrow.SimHost(s) } { marrow.WorldWrite.component_intern(meta_id, payload) }
     }
+    ..
 }
 
 priv fn lia_set_pending_drops(target_len: u64) needs { marrow.Save } {
@@ -2433,7 +2389,7 @@ priv struct LiaSaveFaultCfg {
 priv layer LiaFaultySave(
     s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
     fault: std.sync.Shared<std.sync.Mutex<LiaSaveFaultCfg>>,
-): marrow.Save {
+): marrow.Save needs { marrow.Save } {
     fn save_blob(key: u64, data: [u8]) -> bool {
         let should_fail: bool = std.sync.Shared.with_mutex<LiaSaveFaultCfg, bool>(fault, |mut cfg: LiaSaveFaultCfg| -> bool {
             cfg.reject_active && cfg.reject_key == key
@@ -2443,18 +2399,7 @@ priv layer LiaFaultySave(
         }
         provide { marrow.SimHost(s) } { marrow.Save.save_blob(key, data) }
     }
-    fn load_blob(key: u64, mut out: [u8]) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.Save.load_blob(key, mut out) }
-    }
-    fn mark_dirty() {
-        provide { marrow.SimHost(s) } { marrow.Save.mark_dirty() }
-    }
-    fn cfg_get(key: str, fallback: str) -> str {
-        provide { marrow.SimHost(s) } { marrow.Save.cfg_get(key, fallback) }
-    }
-    fn cfg_set(key: str, val: str) {
-        provide { marrow.SimHost(s) } { marrow.Save.cfg_set(key, val) }
-    }
+    ..
 }
 
 priv fn lia_intern_filler_patch(
@@ -3304,7 +3249,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
     assert lia_read_sim_blob_len(sim, LASERIO_SAVE_KEY_META) == -1i64
 
     // 2. Round-trip on the same store through LaserLiveState.load_world_state and save_world_state.
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         assert w_st.load_world_state()
         assert !w_st.load_failed
@@ -3354,7 +3299,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| -> () {
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, lia_make_truncated_meta_blob())
     })
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         assert w_st.load_world_state()
         assert !w_st.load_failed
@@ -3374,7 +3319,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(bad_inline_env.view_of()))
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
     })
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         let _ = LaserWorld.add_node(mut w_st.world, 0i32, graph.pack_pos(9i32, 64i32, 9i32), .Node, graph.DIR_UP)
         w_st.dirty = true
@@ -3415,7 +3360,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, lia_copy_vec_u8(legacy_meta_blob.view_of()))
     })
     let upgraded_mid: u32 = component.META_ID_EMPTY
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         assert w_st.load_world_state()
         assert !w_st.load_failed
@@ -3449,7 +3394,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(legacy_env.view_of()))
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
     })
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         assert !w_st.load_world_state()
         assert w_st.load_failed
@@ -3461,14 +3406,14 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
         s.save_blobs.insert(world_key, lia_copy_vec_u8(empty_legacy_env.view_of()))
         s.save_blobs.insert(LASERIO_SAVE_KEY_META, Vec.new<u8>())
     })
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         assert !w_st.load_world_state()
         assert w_st.load_failed
     }
 
     // 9. Dangling LaserIO component reference fails save_world_state closed without overwriting storage.
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let bad_st: LaserLiveState = LaserLiveState.new()
         bad_st.pending_drops.push(LhkPendingDrop {
             dim: 0i32,
@@ -3488,7 +3433,7 @@ test "lia_world_helpers_preserve_inline_metadata_and_validate_refs" {
         let _: Option<Vec<u8>> = s.save_blobs.remove(world_key)
         let _: Option<Vec<u8>> = s.save_blobs.remove(LASERIO_SAVE_KEY_META)
     })
-    provide { marrow.SimHost(sim) } {
+    provide { marrow.SimHost(sim), LaserWorldV2(0u64) } {
         let w_st: LaserLiveState = LaserLiveState.new()
         w_st.load_failed = true
         assert !w_st.load_world_state()
@@ -5248,7 +5193,7 @@ priv struct LiaMultiSaveFaultCfg {
 priv layer LiaMultiFaultSave(
     s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
     fault: std.sync.Shared<std.sync.Mutex<LiaMultiSaveFaultCfg>>,
-): marrow.Save {
+): marrow.Save needs { marrow.Save } {
     fn save_blob(key: u64, data: [u8]) -> bool {
         let is_clear: bool = data.len() == 0u64
         let deny: bool = std.sync.Shared.with_mutex<LiaMultiSaveFaultCfg, bool>(fault, |mut cfg: LiaMultiSaveFaultCfg| -> bool {
@@ -5263,18 +5208,7 @@ priv layer LiaMultiFaultSave(
         }
         provide { marrow.SimHost(s) } { marrow.Save.save_blob(key, data) }
     }
-    fn load_blob(key: u64, mut out: [u8]) -> i64 {
-        provide { marrow.SimHost(s) } { marrow.Save.load_blob(key, mut out) }
-    }
-    fn mark_dirty() {
-        provide { marrow.SimHost(s) } { marrow.Save.mark_dirty() }
-    }
-    fn cfg_get(key: str, fallback: str) -> str {
-        provide { marrow.SimHost(s) } { marrow.Save.cfg_get(key, fallback) }
-    }
-    fn cfg_set(key: str, val: str) {
-        provide { marrow.SimHost(s) } { marrow.Save.cfg_set(key, val) }
-    }
+    ..
 }
 
 priv fn lia_fill_player_inv(pid: u32, start_slot: u16, end_slot: u16) needs { marrow.WorldWrite } {
