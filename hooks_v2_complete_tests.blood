@@ -1284,3 +1284,132 @@ test "hooks_v2_complete_escape_on_input_and_sneak_place" {
         reset_live_state()
     }
 }
+
+priv fn lct_set_key_latches(
+    prev_esc: bool,
+    esc_latched: bool,
+    esc_tick: u64,
+    prev_e: bool,
+    e_latched: bool,
+    e_tick: u64,
+) needs { marrow.Save } {
+    match lhk_acquire_live_state() {
+        .Busy => { assert false }
+        .Ready { handle, persisted, state } => {
+            let st: LaserLiveState = move state
+            defer lhk_release_live_state(handle, persisted, move st)
+            st.prev_esc_down = prev_esc
+            st.esc_tap_latched = esc_latched
+            st.esc_tap_latched_tick = esc_tick
+            st.prev_e_down = prev_e
+            st.e_tap_latched = e_latched
+            st.e_tap_latched_tick = e_tick
+        }
+    }
+}
+
+priv fn lct_key_latches_cleared() -> bool needs { marrow.Save } {
+    match lhk_acquire_live_state() {
+        .Busy => false
+        .Ready { handle, persisted, state } => {
+            let st: LaserLiveState = move state
+            let ok: bool = !st.prev_esc_down
+                && !st.esc_tap_latched
+                && st.esc_tap_latched_tick == 0u64
+                && !st.prev_e_down
+                && !st.e_tap_latched
+                && st.e_tap_latched_tick == 0u64
+            lhk_release_live_state(handle, persisted, move st)
+            ok
+        }
+    }
+}
+
+test "hooks_v2_complete_ghost_set_yields_when_no_screen_open" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+
+    let pid: u32 = 41u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+    let ch_ghost: u64 = marrow.channel_hash(LASER_NET_CHANNEL_GHOST_SET)
+    let h_dia: u64 = content.id_hash("minecraft", "diamond")
+    let other_pkt: [u8; 35] = lct_encode_ghost_set(pid.to_u64(), 999u32, 3u32, 0u16, h_dia, 1i32, 0u32)
+    let rbuf: [u8; 40] = [0u8; 40]
+
+    marrow.sim_set_active_mod_slot(sim, LCT_SLOT_LASERIO)
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+
+        // 1. With no LaserIO screen open, leave `marrow:ghost_set` untouched for later mods.
+        marrow.sim_push_packet(sim, ch_ghost, pid, other_pkt)
+        on_net_c2s()
+        assert live_state_snapshot().c2s_applied_count == 0u64
+        let .Some((sid0, len0)) = marrow.Net.recv(ch_ghost, mut rbuf) else { assert false; return }
+        assert sid0 == pid && len0.to_u64() == other_pkt.len()
+        assert std.bytes.eq(rbuf[0u64..len0.to_u64()], other_pkt)
+
+        // 2. While a LaserIO screen is pending server close, also leave `marrow:ghost_set` queued.
+        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid)
+        marrow.sim_advance_frame(sim)
+        marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
+        on_input()
+        marrow.sim_push_packet(sim, ch_ghost, pid, other_pkt)
+        on_net_c2s()
+        assert live_state_snapshot().c2s_applied_count == 0u64
+        let .Some((sid1, len1)) = marrow.Net.recv(ch_ghost, mut rbuf) else { assert false; return }
+        assert sid1 == pid && len1.to_u64() == other_pkt.len()
+        assert std.bytes.eq(rbuf[0u64..len1.to_u64()], other_pkt)
+        on_server_tick()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+
+        // 3. Once a LaserIO filter screen is open, drain and apply `marrow:ghost_set` as before.
+        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid)
+        let own_pkt: [u8; 35] = lct_encode_ghost_set(pid.to_u64(), SCREEN_ID_FILTER, 0u32, 1u16, h_dia, 1i32, 0u32)
+        marrow.sim_push_packet(sim, ch_ghost, pid, own_pkt)
+        on_net_c2s()
+        assert marrow.Net.recv(ch_ghost, mut rbuf).is_none()
+        assert live_state_get_active_filter().canonical_hashes[1u64] == h_dia
+        assert live_state_snapshot().c2s_applied_count == 1u64
+
+        reset_live_state()
+    }
+}
+
+test "hooks_v2_complete_world_load_resets_esc_and_e_latches" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+
+    let pid: u32 = 42u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 0.0f64 })
+    marrow.sim_set_active_mod_slot(sim, LCT_SLOT_LASERIO)
+
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+
+        // 1. Missing-save world load resets all Escape and E edge/latch fields.
+        lct_set_key_latches(true, true, 17u64, true, true, 23u64)
+        on_world_load()
+        assert lct_key_latches_cleared()
+
+        // 2. Loaded-save world load also resets stale Escape and E latches.
+        on_world_save()
+        let cur_tick: u64 = marrow.Core.tick()
+        lct_set_key_latches(true, true, cur_tick, true, true, cur_tick)
+        on_world_load()
+        assert lct_key_latches_cleared()
+
+        // 3. A same-tick Escape tap after reload closes a newly opened screen instead of being suppressed.
+        assert live_state_open_filter_screen(FILTER_NONE_ID, FILTER_BASIC, pid)
+        marrow.sim_set_event_cancelled(sim, false)
+        marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
+        on_input()
+        on_server_tick()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+        assert marrow.sim_event_cancelled(sim)
+
+        reset_live_state()
+    }
+}
