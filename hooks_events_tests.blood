@@ -637,6 +637,13 @@ test "hooks_events_item_actions_and_meta_hydration" {
     }
 
     // Opening CardHolder hydrates its slots from MCP1; sneak toggles holder_active.
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.set_player_slot(pid, 0u16, marrow.StackHandle {
+            key: mod_item_resource_key(ITEM_CARD_HOLDER, holder_mid),
+            amount: 1i64,
+            aux_val: holder_mid.to_u64(),
+        })
+    }
     marrow.sim_set_event_context(sim, het_make_ev(
         HET_HOOK_ITEM_ACTION, pid, 0i32, 50i32, 70i32, 50i32, 255u8, 0u8, 0u32, 0u64, h_holder, holder_mid,
     ))

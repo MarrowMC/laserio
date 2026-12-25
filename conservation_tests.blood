@@ -1689,3 +1689,438 @@ test "conservation_player_leave_single_owner_and_known_empty_cursor" {
         reset_live_state()
     }
 }
+
+test "conservation_card_holder_unbound_slot_fails_closed" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 314u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    let h_holder: u64 = mod_item_hash(ITEM_CARD_HOLDER)
+    let h_ftag: u64 = mod_item_hash(ITEM_FILTER_TAG)
+
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+        assert marrow.WorldWrite.set_player_slot(pid, 8u16, lcv_holder_handle(component.META_ID_EMPTY))
+        assert marrow.WorldWrite.set_player_slot(pid, 16u16, marrow.StackHandle {
+            key: resource.key_from_bits(h_ftag),
+            amount: 53i64,
+            aux_val: 0u64,
+        })
+        assert marrow.WorldWrite.set_player_slot(pid, 1u16, marrow.StackHandle {
+            key: resource.key_from_bits(h_ftag),
+            amount: 1i64,
+            aux_val: 0u64,
+        })
+    }
+
+    // 1. Stale selected hotbar (0 instead of 8) yields vslot == LHK_SLOT_NONE:
+    //    on_item_action must refuse to open LIVE_SCREEN_HOLDER and cancel the event.
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 0u32)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, h_holder, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        assert live_state_snapshot().active_screen_kind == LIVE_SCREEN_NONE
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.holder_slot == LHK_SLOT_NONE
+                assert st.held_edit_kind == LHK_HELD_NONE
+                assert !st.holder_dirty
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    assert marrow.sim_event_cancelled(sim)
+    assert !g264_screen_open(sim)
+
+    // 2. While a NodeScreen is open with slot 8 docked, a stale unbound CardHolder
+    //    item_action must not replace the screen or clear st.holder_slot.
+    let nid: u32 = lcv_place_node(sim, pid, 0i32, 64i32, 0i32)
+    assert nid != NODE_NONE
+    provide { marrow.SimHost(sim) } {
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_NORTH, pid)
+                assert st.holder_docked && st.holder_slot == 8u16
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, h_holder, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.active_screen_kind == LIVE_SCREEN_NODE
+                assert st.holder_slot == 8u16
+                lhk_close_screen(mut st)
+
+                // 3. Even if LIVE_SCREEN_HOLDER is entered directly with holder_slot == LHK_SLOT_NONE,
+                //    every click touching holder storage must be rejected as a no-op.
+                lhk_reset_holder_empty(mut st, component.META_ID_EMPTY)
+                st.holder_slot = LHK_SLOT_NONE
+                lhk_open_holder_screen_live(mut st, pid)
+                assert st.active_screen_kind == LIVE_SCREEN_HOLDER
+                assert st.holder_slot == LHK_SLOT_NONE
+
+                let inv16: i32 = (HOLDER_SLOT_PLAYER_MAIN_START + 7u16).to_i32()
+                let hb1: i32 = (HOLDER_SLOT_PLAYER_MAIN_START + 28u16).to_i32()
+                let hb2: i32 = (HOLDER_SLOT_PLAYER_MAIN_START + 29u16).to_i32()
+                let hs0: i32 = HOLDER_SLOT_START.to_i32()
+
+                // QUICK_MOVE from player slot 16 into unbound holder is refused.
+                lhk_apply_hud_slot_click_tag(mut st, inv16, SLOT_ACT_TAG_QUICK_MOVE, 0i32)
+                assert marrow.WorldRead.player_slot_get(pid, 16u16).amount == 53i64
+                assert st.holder.slots[0u64].count == 0u8 && !st.holder_dirty
+
+                // SWAP_HOTBAR from hotbar slot 1 into unbound holder slot 0 is refused.
+                lhk_apply_hud_slot_click_tag(mut st, hs0, SLOT_ACT_TAG_SWAP_HOTBAR, 1i32)
+                assert marrow.WorldRead.player_slot_get(pid, 1u16).amount == 1i64
+                assert st.holder.slots[0u64].count == 0u8 && !st.holder_dirty
+
+                // Direct PICKUP_LEFT / PICKUP_RIGHT into unbound holder slot 0 is refused.
+                lhk_apply_hud_slot_click_tag(mut st, inv16, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                lhk_apply_hud_slot_click_tag(mut st, hs0, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                lhk_apply_hud_slot_click_tag(mut st, hs0, SLOT_ACT_TAG_PICKUP_RIGHT, 0i32)
+                if st.active_session is .Some(sr) {
+                    assert sr.carried.count == 53i32
+                    assert storage.SlotStack.is_empty(sr.get_slot(HOLDER_SLOT_START))
+                } else {
+                    assert false
+                }
+                assert st.holder.slots[0u64].count == 0u8 && !st.holder_dirty
+                lhk_apply_hud_slot_click_tag(mut st, inv16, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                assert marrow.WorldRead.player_slot_get(pid, 16u16).amount == 53i64
+
+                // PICKUP_ALL and THROW_ONE against an unbound holder are also refused.
+                assert CardHolder.deposit(mut st.holder, ITEM_FILTER_TAG, 2u8, 0u64) == 2u8
+                lhk_sync_session_inputs(mut st)
+                lhk_apply_hud_slot_click_tag(mut st, hs0, SLOT_ACT_TAG_THROW_ONE, 0i32)
+                lhk_apply_hud_slot_click_tag(mut st, hb1, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                lhk_apply_hud_slot_click_tag(mut st, hb2, SLOT_ACT_TAG_PICKUP_ALL, 0i32)
+                if st.active_session is .Some(sr2) {
+                    assert sr2.carried.count == 1i32
+                    assert sr2.get_slot(HOLDER_SLOT_START).count == 2i32
+                } else {
+                    assert false
+                }
+                assert st.holder.slots[0u64].count == 2u8 && !st.holder_dirty
+                lhk_apply_hud_slot_click_tag(mut st, hb1, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                lhk_close_screen(mut st)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        assert marrow.WorldRead.player_slot_get(pid, 16u16).amount == 53i64
+        assert marrow.WorldRead.player_slot_get(pid, 1u16).amount == 1i64
+        assert lhk_stack_handle_item_meta_id(marrow.WorldRead.player_slot_get(pid, 8u16), ITEM_CARD_HOLDER) == component.META_ID_EMPTY
+    }
+    assert marrow.sim_event_cancelled(sim)
+    let drops: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut s: marrow.SimState| -> u64 {
+        s.dropped_items.len()
+    })
+    assert drops == 0u64
+
+    // 4. Once selected_slot matches slot 8, opening and inserting persists onto slot 8.
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 8u32)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8, 0u32, 0u64, h_holder, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.active_screen_kind == LIVE_SCREEN_HOLDER
+                assert st.holder_slot == 8u16
+                assert st.held_edit_kind == LHK_HELD_HOLDER
+                let inv16: i32 = (HOLDER_SLOT_PLAYER_MAIN_START + 7u16).to_i32()
+                lhk_apply_hud_slot_click_tag(mut st, inv16, SLOT_ACT_TAG_QUICK_MOVE, 0i32)
+                assert !st.holder_dirty
+                assert st.holder.slots[0u64].item_id == ITEM_FILTER_TAG
+                assert st.holder.slots[0u64].count == 53u8
+                lhk_close_screen(mut st)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(pid, 16u16))
+        assert lhk_stack_handle_item_meta_id(marrow.WorldRead.player_slot_get(pid, 8u16), ITEM_CARD_HOLDER) != component.META_ID_EMPTY
+        reset_live_state()
+    }
+}
+
+test "conservation_card_holder_unbound_bypasses_fail_closed" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let pid: u32 = 315u32
+    let pid_b: u32 = 316u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    let _ = marrow.sim_add_player(sim, pid_b, 0i32, marrow.Vec3d { x: 4.0f64, y: 64.0f64, z: 2.0f64 })
+    let h_holder: u64 = mod_item_hash(ITEM_CARD_HOLDER)
+    let h_ftag: u64 = mod_item_hash(ITEM_FILTER_TAG)
+
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    let nid: u32 = lcv_place_node(sim, pid, 0i32, 64i32, 0i32)
+    assert nid != NODE_NONE
+
+    // 1. Stale sneaking ITEM_CARD_HOLDER (vslot == LHK_SLOT_NONE) must cancel and must not
+    //    overwrite an open/docked holder's state or holder_meta_id.
+    let (mid_a, mid_b): (u32, u32) = provide { marrow.SimHost(sim) } {
+        match lhk_acquire_live_state() {
+            .Busy => { assert false; (0u32, 0u32) },
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                let fdef: FilterDef = FilterDef.new(FILTER_BASIC)
+                let fid: u32 = FilterPool.insert(mut st.world.filters, move fdef)
+                let hc: CardConfig = CardConfig.new(CARD_ITEM)
+                hc.mode = MODE_INSERT
+                hc.filter_id = fid
+                let raw_c: u32 = encode_card_component(mut st.meta, hc, st.world.filters) ?? component.META_ID_EMPTY
+                let cmid: u32 = lhk_rekey_one_meta_id(mut st, raw_c) ?? raw_c
+                let ha: CardHolder = CardHolder.new()
+                assert CardHolder.deposit(mut ha, ITEM_CARD_ITEM, 1u8, cmid.to_u64()) == 1u8
+                let smids: [u32; 15] = [component.META_ID_EMPTY; 15]
+                smids[0u64] = cmid
+                let hda: HolderItemData = HolderItemData {
+                    holder: move ha,
+                    slot_meta_ids: smids,
+                    uuid_lo: 91u64,
+                    uuid_hi: 92u64,
+                }
+                let raw_a: u32 = encode_holder_component(mut st.meta, hda) ?? component.META_ID_EMPTY
+                let ma: u32 = lhk_rekey_one_meta_id(mut st, raw_a) ?? raw_a
+                let mb: u32 = lcv_make_holder_meta(mut st, ITEM_CARD_FLUID, 2u8, 93u64, 94u64)
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, lcv_holder_handle(ma))
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_NORTH, pid)
+                assert st.holder_docked && st.holder_slot == 8u16 && st.holder_meta_id == ma
+                lhk_release_live_state(handle, persisted, move st)
+                (ma, mb)
+            }
+        }
+    }
+    assert mid_a != component.META_ID_EMPTY && mid_b != component.META_ID_EMPTY
+    marrow.sim_set_player_selected_slot(sim, pid.to_u64(), 0u32)
+    marrow.sim_set_event_cancelled(sim, false)
+    marrow.sim_set_event_context(sim, g264_ev(
+        G264_HOOK_ITEM_ACTION, pid, 0i32, 0i32, 64i32, 0i32, 255u8, 0u8,
+        LHK_EV_FLAG_SNEAKING, 0u64, h_holder, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_item_action()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.holder_slot == 8u16
+                assert st.holder_meta_id == mid_a
+                assert st.holder.slots[0u64].item_id == ITEM_CARD_ITEM
+                assert st.holder.slots[0u64].count == 1u8
+                assert !st.holder.active && !st.holder_dirty
+                lhk_close_screen(mut st)
+
+                // 2. QUICK_CRAFT_END_* at CONTAINER_SLOT_OUTSIDE (-999) must not distribute
+                //    carried items into a holder slot after the holder is dropped or unbound.
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, lcv_holder_handle(component.META_ID_EMPTY))
+                assert marrow.WorldWrite.set_player_slot(pid, 16u16, marrow.StackHandle {
+                    key: resource.key_from_bits(h_ftag),
+                    amount: 10i64,
+                    aux_val: 0u64,
+                })
+                lhk_reset_holder_empty(mut st, component.META_ID_EMPTY)
+                st.holder_slot = 8u16
+                lhk_open_holder_screen_live(mut st, pid)
+                let inv16: i32 = (HOLDER_SLOT_PLAYER_MAIN_START + 7u16).to_i32()
+                let hs0: i32 = HOLDER_SLOT_START.to_i32()
+                let hs1: i32 = (HOLDER_SLOT_START + 1u16).to_i32()
+                lhk_apply_hud_slot_click_tag(mut st, inv16, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                lhk_apply_hud_slot_click_tag(mut st, storage.CONTAINER_SLOT_OUTSIDE, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_BEGIN_LEFT)
+                lhk_apply_hud_slot_click_tag(mut st, hs0, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_ADD_LEFT)
+                lhk_apply_hud_slot_click_tag(mut st, hs1, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_ADD_LEFT)
+                if st.active_session is .Some(sd1) {
+                    assert sd1.drag_state.active && sd1.drag_state.slots.len() == 2u64
+                } else {
+                    assert false
+                }
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, marrow.stack_handle_empty())
+                lhk_apply_hud_slot_click_tag(mut st, storage.CONTAINER_SLOT_OUTSIDE, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_END_LEFT)
+                if st.active_session is .Some(sd2) {
+                    assert sd2.carried.count == 10i32
+                    assert !sd2.drag_state.active && sd2.drag_state.slots.len() == 0u64
+                    assert storage.SlotStack.is_empty(sd2.get_slot(HOLDER_SLOT_START))
+                    assert storage.SlotStack.is_empty(sd2.get_slot(HOLDER_SLOT_START + 1u16))
+                } else {
+                    assert false
+                }
+                assert !st.holder_dirty && st.holder.slots[0u64].count == 0u8
+
+                // Also reject QUICK_CRAFT_END_RIGHT when holder_slot flips to LHK_SLOT_NONE.
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, lcv_holder_handle(component.META_ID_EMPTY))
+                lhk_apply_hud_slot_click_tag(mut st, storage.CONTAINER_SLOT_OUTSIDE, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_BEGIN_RIGHT)
+                lhk_apply_hud_slot_click_tag(mut st, hs0, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_ADD_RIGHT)
+                st.holder_slot = LHK_SLOT_NONE
+                lhk_apply_hud_slot_click_tag(mut st, storage.CONTAINER_SLOT_OUTSIDE, SLOT_ACT_TAG_QUICK_CRAFT, storage.QUICK_CRAFT_END_RIGHT)
+                if st.active_session is .Some(sd3) {
+                    assert sd3.carried.count == 10i32
+                    assert !sd3.drag_state.active && sd3.drag_state.slots.len() == 0u64
+                    assert storage.SlotStack.is_empty(sd3.get_slot(HOLDER_SLOT_START))
+                } else {
+                    assert false
+                }
+                assert !st.holder_dirty && st.holder.slots[0u64].count == 0u8
+                lhk_apply_hud_slot_click_tag(mut st, inv16, SLOT_ACT_TAG_PICKUP_LEFT, 0i32)
+                assert marrow.WorldRead.player_slot_get(pid, 16u16).amount == 10i64
+                lhk_close_screen(mut st)
+
+                // 3a. Stacked CardHolder (amount == 2) is not treated as a dockable holder.
+                let stacked_h: marrow.StackHandle = marrow.StackHandle {
+                    key: resource.key_from_bits(h_holder),
+                    amount: 2i64,
+                    aux_val: 0u64,
+                }
+                assert !laserio_stack_is_card_holder(stacked_h)
+                assert laserio_stack_is_card_holder(lcv_holder_handle(component.META_ID_EMPTY))
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, stacked_h)
+                assert lhk_open_node_screen_live(mut st, nid, graph.DIR_NORTH, pid)
+                assert !st.holder_docked && st.holder_slot == LHK_SLOT_NONE
+                lhk_close_screen(mut st)
+
+                // 3b. ToggleHolderAutoPull on LIVE_SCREEN_HOLDER is ignored for stacked/unbound holder.
+                lhk_reset_holder_empty(mut st, component.META_ID_EMPTY)
+                st.holder_slot = 8u16
+                lhk_open_holder_screen_live(mut st, pid)
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    assert marrow.sim_event_cancelled(sim)
+
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.holder.auto")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert !st.holder.active && !st.holder_dirty
+                // Prepare LIVE_SCREEN_CARD (from dropped mid_a, unrelated mid_b in slot 5 keeps drawer visible).
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, lcv_holder_handle(mid_a))
+                assert marrow.WorldWrite.set_player_slot(pid, 5u16, lcv_holder_handle(mid_b))
+                lhk_hydrate_holder_from_meta(mut st, mid_a)
+                st.holder_slot = 8u16
+                assert lhk_open_card_screen_live(mut st, true, NODE_NONE, graph.DIR_NORTH, 0u8, 1u8, pid)
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, marrow.stack_handle_empty())
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_advance_frame(sim)
+    marrow.sim_click(sim, "laserio.holder.drawer.auto")
+    provide { marrow.SimHost(sim) } {
+        on_hud_2d()
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert st.holder_docked && !st.holder.active && !st.holder_dirty
+
+                // 4. active_card_from_holder edits and C2S auth fail closed when holder is missing/unbound.
+                let empty_rows: [LioFilterListRow; 0] = []
+                lhk_apply_card_field(mut st, LIO_CARD_FIELD_MODE, MODE_EXTRACT, 0i64)
+                assert !st.holder_dirty && lhk_get_active_card(st).mode == MODE_INSERT
+                lhk_apply_filter_action(
+                    mut st,
+                    lgs_act(.FilterToggleFlag, 0u32, 0u8, 0i64, 0u8),
+                    empty_rows,
+                    storage.SlotStack.empty(),
+                    false,
+                    false,
+                    content.RES_KIND_ITEM,
+                )
+                let cur_fid: u32 = lhk_get_active_card(st).filter_id
+                assert !st.holder_dirty && st.world.filters.items[cur_fid.to_u64()].allow_list
+                let gpkt: LhkGhostSetPkt = LhkGhostSetPkt {
+                    player_entity_id: pid.to_u64(),
+                    screen_id: SCREEN_ID_CARD,
+                    screen_rev: 0u32,
+                    slot_id: 0u16,
+                    item_hash: h_ftag,
+                    count: 1i32,
+                    meta_id: 0u32,
+                }
+                assert !lhk_apply_ghost_set_c2s(mut st, pid, gpkt)
+                assert !st.holder_dirty
+                st.session_dirty = true
+                lhk_sync_active_session_to_world(mut st)
+                assert !st.holder_dirty && !st.session_dirty
+                assert !lhk_build_c2s_auth(st, pid).has_holder
+
+                // Repeat with holder_slot == LHK_SLOT_NONE even if mid_a returns to slot 8.
+                assert marrow.WorldWrite.set_player_slot(pid, 8u16, lcv_holder_handle(mid_a))
+                st.holder_slot = LHK_SLOT_NONE
+                assert !lhk_build_c2s_auth(st, pid).has_holder
+                lhk_apply_card_field(mut st, LIO_CARD_FIELD_MODE, MODE_EXTRACT, 0i64)
+                assert !st.holder_dirty && lhk_get_active_card(st).mode == MODE_INSERT
+                assert !lhk_apply_ghost_set_c2s(mut st, pid, gpkt)
+                assert !st.holder_dirty
+                st.session_dirty = true
+                lhk_sync_active_session_to_world(mut st)
+                assert !st.holder_dirty && !st.session_dirty
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+
+    // C2S_TOGGLE_HOLDER_ACTIVE is rejected while unbound and from a non-owner, then accepted for the bound owner.
+    let hdr: LaserC2sHeader = LaserC2sHeader.new(SCREEN_ID_CARD, 0u32, 0i32, 0.0f64, 64.0f64, 2.0f64)
+    let tpkt: LaserC2sPacket = LaserC2sPacket.new(hdr, .ToggleHolderAutoPickup(ToggleHolderAutoPickupPkt {
+        mode: HOLDER_MODE_ON,
+    }))
+    let .Some(traw) = encode_laserio_c2s(tpkt) else { assert false; return }
+    let ch_c2s: u64 = marrow.channel_hash(LASER_NET_CHANNEL_C2S)
+    marrow.sim_push_packet(sim, ch_c2s, pid, traw.view_of())
+    provide { marrow.SimHost(sim) } {
+        on_net_c2s()
+        assert !live_state_snapshot().holder_active
+        match lhk_acquire_live_state() {
+            .Busy => assert false,
+            .Ready { handle, persisted, state } => {
+                let st: LaserLiveState = move state
+                assert !st.holder_dirty
+                // Rebind slot 8 to pid; pid_b must still be denied has_holder.
+                st.holder_slot = 8u16
+                assert lhk_build_c2s_auth(st, pid).has_holder
+                assert !lhk_build_c2s_auth(st, pid_b).has_holder
+                lhk_apply_card_field(mut st, LIO_CARD_FIELD_MODE, MODE_EXTRACT, 0i64)
+                assert st.holder_dirty && lhk_get_active_card(st).mode == MODE_EXTRACT
+                lhk_release_live_state(handle, persisted, move st)
+            }
+        }
+    }
+    marrow.sim_push_packet(sim, ch_c2s, pid_b, traw.view_of())
+    provide { marrow.SimHost(sim) } {
+        on_net_c2s()
+        assert !live_state_snapshot().holder_active
+    }
+    marrow.sim_push_packet(sim, ch_c2s, pid, traw.view_of())
+    provide { marrow.SimHost(sim) } {
+        on_net_c2s()
+        assert live_state_snapshot().holder_active
+        reset_live_state()
+    }
+}

@@ -1004,9 +1004,9 @@ pub fn laserio_stack_is_wrench(sh: marrow.StackHandle) -> bool {
     }
 }
 
-/// Returns `true` when `sh` is a non-empty `laserio:card_holder` stack (any `meta_id`).
+/// Returns `true` when `sh` is a single-item `laserio:card_holder` stack (any `meta_id`).
 pub fn laserio_stack_is_card_holder(sh: marrow.StackHandle) -> bool {
-    if marrow.stack_handle_is_empty(sh) {
+    if marrow.stack_handle_is_empty(sh) || sh.amount != 1i64 {
         return false
     }
     match laserio_item_id_from_resource_key(sh.key) {
@@ -1025,7 +1025,7 @@ pub fn laserio_player_holding_wrench(player_id: u32, selected_hotbar: u8) -> boo
     laserio_stack_is_wrench(marrow.WorldRead.player_slot_get(player_id, LASERIO_PLAYER_OFFHAND_SLOT))
 }
 
-/// Returns `true` when `player_id` carries at least one `laserio:card_holder` in hotbar,
+/// Returns `true` when `player_id` carries at least one single-item `laserio:card_holder` in hotbar,
 /// main inventory (`0..36`), or offhand (`40`).
 pub fn laserio_player_has_card_holder(player_id: u32) -> bool needs { marrow.WorldRead } {
     let slot: u16 = 0u16

@@ -4271,6 +4271,25 @@ priv fn lhk_find_bound_holder_slot(
     LHK_SLOT_NONE
 }
 
+priv fn lhk_has_bound_holder(
+    st: LaserLiveState,
+    preferred_pid: u32,
+) -> bool needs { marrow.WorldRead } {
+    if st.holder_slot == LHK_SLOT_NONE {
+        return false
+    }
+    let pid: u32 = if preferred_pid != 0u32 {
+        if lhk_player_exists_v2(preferred_pid) {
+            preferred_pid
+        } else {
+            return false
+        }
+    } else {
+        lhk_resolve_player_id(0u32) ?? 0u32
+    }
+    pid != 0u32 && lhk_find_bound_holder_slot(st, pid) != LHK_SLOT_NONE
+}
+
 priv fn lhk_sync_session_item_meta(
     mut st: LaserLiveState,
     pid: u32,
@@ -5655,7 +5674,10 @@ priv fn lhk_build_filter_rows(st: LaserLiveState, fdef: FilterDef) -> Vec<LioFil
     rows
 }
 
-priv fn lhk_apply_card_field(mut st: LaserLiveState, field: u32, aux: u8, delta: i64) needs { marrow.Net, marrow.Save } {
+priv fn lhk_apply_card_field(mut st: LaserLiveState, field: u32, aux: u8, delta: i64) needs { marrow.WorldRead, marrow.Net, marrow.Save } {
+    if st.active_card_from_holder && !lhk_has_bound_holder(st, st.active_player_id) {
+        return
+    }
     let c: CardConfig = lhk_get_active_card(st)
     if CardConfig.is_empty(c) {
         return
@@ -5809,7 +5831,7 @@ priv fn lhk_apply_filter_action(
     is_fluid: bool,
     is_mb: bool,
     res_kind: u8,
-) needs { marrow.Save } {
+) needs { marrow.WorldRead, marrow.Save } {
     if act.kind == .FilterInspectOp {
         if act.aux == LIO_GHOST_OP_CLEAR {
             st.filter_inspect_hash = 0u64
@@ -5835,6 +5857,11 @@ priv fn lhk_apply_filter_action(
         if act.aux == 0u8 {
             return
         }
+    }
+    let on_holder_card: bool = st.active_card_from_holder
+        && (st.active_screen_kind == LIVE_SCREEN_CARD || st.active_filter_from_card)
+    if on_holder_card && !lhk_has_bound_holder(st, st.active_player_id) {
+        return
     }
     let (in_pool, fid, fdef): (bool, u32, FilterDef) = lhk_take_active_filter(mut st)
     let changed: bool = false
@@ -5976,8 +6003,6 @@ priv fn lhk_apply_filter_action(
     }
     lhk_put_active_filter(mut st, in_pool, fid, move fdef)
     if changed {
-        let on_holder_card: bool = st.active_card_from_holder
-            && (st.active_screen_kind == LIVE_SCREEN_CARD || st.active_filter_from_card)
         if on_holder_card {
             st.holder_dirty = true
         } else if st.held_edit_kind == LHK_HELD_CARD || st.held_edit_kind == LHK_HELD_FILTER {
@@ -9524,11 +9549,13 @@ priv fn lhk_flush_dirty_s2c(mut st: LaserLiveState) needs { marrow.Net } {
     st.world.s2c_dirty.clear()
 }
 
-priv fn lhk_sync_active_session_to_world(mut st: LaserLiveState) {
+priv fn lhk_sync_active_session_to_world(mut st: LaserLiveState) needs { marrow.WorldRead } {
     if !st.session_dirty {
         return
     }
     let kind: u8 = st.active_screen_kind
+    // Check before moving active_session out so cursor-held bound holders remain visible.
+    let has_bound_holder: bool = lhk_has_bound_holder(st, st.active_player_id)
     let sess_opt: Option<storage.ContainerSession> = std.mem.replace<Option<storage.ContainerSession>>(mut st.active_session, .None)
     if sess_opt is .Some(sess) {
         if kind == LIVE_SCREEN_NODE {
@@ -9551,13 +9578,13 @@ priv fn lhk_sync_active_session_to_world(mut st: LaserLiveState) {
                 }
                 sync_node_session_to_world(sess, mut st.world, st.active_node_id, st.active_face)
             }
-            if st.holder_docked {
+            if st.holder_docked && has_bound_holder {
                 if lhk_push_holder_from_session(sess, NODE_SLOT_HOLDER_START, mut st) {
                     st.holder_dirty = true
                 }
             }
         } else if kind == LIVE_SCREEN_CARD {
-            if !st.active_card_stack_locked {
+            if !st.active_card_stack_locked && (!st.active_card_from_holder || has_bound_holder) {
                 let card: CardConfig = lhk_get_active_card(st)
                 if !CardConfig.is_empty(card) {
                     let fkind: u8 = sync_card_session_to_config(sess, mut card, st.world.max_fe_tick)
@@ -9601,13 +9628,13 @@ priv fn lhk_sync_active_session_to_world(mut st: LaserLiveState) {
                     }
                 }
             }
-            if st.holder_docked {
+            if st.holder_docked && has_bound_holder {
                 if lhk_push_holder_from_session(sess, CARD_SLOT_HOLDER_START, mut st) {
                     st.holder_dirty = true
                 }
             }
         } else if kind == LIVE_SCREEN_HOLDER {
-            if lhk_push_holder_from_session(sess, HOLDER_SLOT_START, mut st) {
+            if has_bound_holder && lhk_push_holder_from_session(sess, HOLDER_SLOT_START, mut st) {
                 st.holder_dirty = true
             }
         }
@@ -10486,6 +10513,11 @@ priv fn lhk_build_c2s_auth(st: LaserLiveState, sender_id: u32) -> LaserC2sAuth n
             mut_auth.expected_revision = sess.screen_rev
         }
     }
+    let owner_ok: bool = sender_id == 0u32
+        || st.active_player_id == 0u32
+        || st.active_player_id == sender_id
+    let holder_pid: u32 = if sender_id != 0u32 { sender_id } else { st.active_player_id }
+    mut_auth.has_holder = owner_ok && lhk_has_bound_holder(st, holder_pid)
     mut_auth.avail_oc = lhk_count_spare_card_oc(sender_id)
     mut_auth
 }
@@ -10561,28 +10593,42 @@ priv fn lhk_click_touches_bound_holder_slot(
     false
 }
 
-priv fn lhk_click_uses_holder_storage(
-    st: LaserLiveState,
-    slot_id: i32,
-    tag: u8,
-) -> bool {
-    let card_from_holder: bool = st.active_screen_kind == LIVE_SCREEN_CARD && st.active_card_from_holder
+priv fn lhk_slot_is_holder_storage(card_from_holder: bool, hs_i: i32, slot_id: i32) -> bool {
     if card_from_holder
         && (slot_id == CARD_SLOT_FILTER.to_i32() || slot_id == CARD_SLOT_OVERCLOCKER.to_i32())
     {
         return true
     }
+    slot_id >= hs_i && slot_id < hs_i + CARD_HOLDER_SLOTS.to_i32()
+}
+
+priv fn lhk_click_uses_holder_storage(
+    st: LaserLiveState,
+    sess: storage.ContainerSession,
+    slot_id: i32,
+    tag: u8,
+) -> bool {
+    let card_from_holder: bool = st.active_screen_kind == LIVE_SCREEN_CARD && st.active_card_from_holder
     let .Some(hs) = lhk_session_holder_start(st.active_screen_kind) else {
         return false
     }
     let hs_i: i32 = hs.to_i32()
-    if slot_id >= hs_i && slot_id < hs_i + CARD_HOLDER_SLOTS.to_i32() {
+    if lhk_slot_is_holder_storage(card_from_holder, hs_i, slot_id) {
         return true
     }
     if (tag == SLOT_ACT_TAG_QUICK_MOVE || tag == SLOT_ACT_TAG_PICKUP_ALL)
         && (st.active_screen_kind == LIVE_SCREEN_HOLDER || st.holder_docked || card_from_holder)
     {
         return true
+    }
+    if tag == SLOT_ACT_TAG_QUICK_CRAFT {
+        let i: u64 = 0u64
+        while i < sess.drag_state.slots.len() {
+            if lhk_slot_is_holder_storage(card_from_holder, hs_i, sess.drag_state.slots[i].to_i32()) {
+                return true
+            }
+            i += 1u64
+        }
     }
     false
 }
@@ -10714,22 +10760,24 @@ priv fn lhk_apply_session_slot_click(
         st.active_session = .Some(move sess)
         return (false, .None)
     }
-    if (st.holder_slot != LHK_SLOT_NONE || st.active_card_from_holder)
-        && lhk_click_uses_holder_storage(st, slot_id, eff_tag)
-    {
-        if resolved_pid is .Some(hpid) {
-            // Temporarily restore active_session so cursor-held bound holders remain visible.
+    if lhk_click_uses_holder_storage(st, sess, slot_id, eff_tag) {
+        let check_pid: u32 = if actor_pid != 0u32 { actor_pid } else { st.active_player_id }
+        // Temporarily restore active_session so cursor-held bound holders remain visible.
+        st.active_session = .Some(move sess)
+        let bound_ok: bool = lhk_has_bound_holder(st, check_pid)
+        let back_opt: Option<storage.ContainerSession> = std.mem.replace<Option<storage.ContainerSession>>(mut st.active_session, .None)
+        let .Some(back_sess) = back_opt else {
+            return (false, .None)
+        }
+        sess = move back_sess
+        if !bound_ok {
+            if eff_tag == SLOT_ACT_TAG_QUICK_CRAFT {
+                sess.drag_state.active = false
+                sess.drag_state.mode = .None
+                sess.drag_state.slots.clear()
+            }
             st.active_session = .Some(move sess)
-            let found_h: u16 = lhk_find_bound_holder_slot(st, hpid)
-            let back_opt: Option<storage.ContainerSession> = std.mem.replace<Option<storage.ContainerSession>>(mut st.active_session, .None)
-            let .Some(back_sess) = back_opt else {
-                return (false, .None)
-            }
-            sess = move back_sess
-            if found_h == LHK_SLOT_NONE {
-                st.active_session = .Some(move sess)
-                return (false, .None)
-            }
+            return (false, .None)
         }
     }
     if st.active_screen_kind == LIVE_SCREEN_NODE
@@ -12562,9 +12610,15 @@ priv fn lhk_apply_item_action(
                 lhk_flush_held_edit_to_player(mut st)
             }
             lhk_flush_holder_to_player(mut st)
+            // Fail closed when the CardHolder cannot be verified in a single-item player slot
+            // so a stale sneaking action cannot overwrite an open or docked holder's state.
+            if vslot == LHK_SLOT_NONE {
+                marrow.Core.cancel_event()
+                st.events_processed += 1u64
+                return
+            }
             let keep_dirty_same: bool = st.holder_dirty
                 && (st.active_player_id == 0u32 || st.active_player_id == pid)
-                && vslot != LHK_SLOT_NONE
                 && st.holder_slot == vslot
                 && lhk_holder_stack_matches_bound(st, marrow.WorldRead.player_slot_get(pid, vslot), true)
             if st.holder_dirty && !keep_dirty_same {
@@ -12573,7 +12627,7 @@ priv fn lhk_apply_item_action(
                 return
             }
             if !keep_dirty_same {
-                let eff_mid: u32 = if was_dirty && vslot != LHK_SLOT_NONE && pid != 0u32 {
+                let eff_mid: u32 = if was_dirty && pid != 0u32 {
                     lhk_stack_handle_item_meta_id(marrow.WorldRead.player_slot_get(pid, vslot), ITEM_CARD_HOLDER)
                 } else {
                     held_meta_id
@@ -12581,12 +12635,10 @@ priv fn lhk_apply_item_action(
                 lhk_hydrate_holder_from_meta(mut st, eff_mid)
             }
             let active: bool = CardHolder.toggle_active(mut st.holder)
-            if vslot != LHK_SLOT_NONE {
-                st.active_player_id = pid
-                st.holder_slot = vslot
-                st.holder_dirty = true
-                lhk_flush_holder_to_player(mut st)
-            }
+            st.active_player_id = pid
+            st.holder_slot = vslot
+            st.holder_dirty = true
+            lhk_flush_holder_to_player(mut st)
             if !st.holder_dirty && st.active_screen_kind == LIVE_SCREEN_NONE {
                 st.holder_slot = LHK_SLOT_NONE
                 st.holder_meta_id = component.META_ID_EMPTY
@@ -12601,9 +12653,15 @@ priv fn lhk_apply_item_action(
         } else {
             lhk_flush_held_edit_to_player(mut st)
             lhk_flush_holder_to_player(mut st)
+            // Fail closed when the CardHolder cannot be verified in a single-item player slot;
+            // an unbound LIVE_SCREEN_HOLDER cannot be flushed back and would void inserted items.
+            if vslot == LHK_SLOT_NONE {
+                marrow.Core.cancel_event()
+                st.events_processed += 1u64
+                return
+            }
             let keep_dirty_same: bool = st.holder_dirty
                 && (st.active_player_id == 0u32 || st.active_player_id == pid)
-                && vslot != LHK_SLOT_NONE
                 && st.holder_slot == vslot
                 && lhk_holder_stack_matches_bound(st, marrow.WorldRead.player_slot_get(pid, vslot), true)
             if st.holder_dirty && !keep_dirty_same {
@@ -12612,7 +12670,7 @@ priv fn lhk_apply_item_action(
                 return
             }
             if !keep_dirty_same {
-                let eff_mid: u32 = if was_dirty && vslot != LHK_SLOT_NONE && pid != 0u32 {
+                let eff_mid: u32 = if was_dirty && pid != 0u32 {
                     lhk_stack_handle_item_meta_id(marrow.WorldRead.player_slot_get(pid, vslot), ITEM_CARD_HOLDER)
                 } else {
                     held_meta_id
@@ -12623,7 +12681,7 @@ priv fn lhk_apply_item_action(
             lhk_open_holder_screen_live(mut st, pid)
             st.holder_slot = vslot
             st.held_edit_slot = vslot
-            st.held_edit_kind = if vslot != LHK_SLOT_NONE { LHK_HELD_HOLDER } else { LHK_HELD_NONE }
+            st.held_edit_kind = LHK_HELD_HOLDER
             st.held_edit_item_id = ITEM_CARD_HOLDER
             st.held_edit_dirty = keep_dirty_same
             let _: bool = marrow.WorldWrite.open_screen(pid, SCREEN_ID_HOLDER.to_u16(), dim, x, y, z)
@@ -13802,10 +13860,12 @@ pub fn on_hud_2d() needs {
                         marrow.Save.mark_dirty()
                     }
                 } else if act.kind == .ToggleHolderAutoPull {
-                    st.holder.active = act.aux != 0u8
-                    st.holder_dirty = true
-                    st.dirty = true
-                    marrow.Save.mark_dirty()
+                    if lhk_has_bound_holder(st, st.active_player_id) {
+                        st.holder.active = act.aux != 0u8
+                        st.holder_dirty = true
+                        st.dirty = true
+                        marrow.Save.mark_dirty()
+                    }
                 } else if act.kind == .SlotClick {
                     lhk_queue_slot_click(mut st, act.index.to_i32(), act.aux, act.delta.to_i32())
                 }
@@ -13902,10 +13962,12 @@ pub fn on_hud_2d() needs {
                     lhk_apply_filter_action(mut st, act, empty_rows, carried, is_fluid, is_mb, res_k)
                     st.pending_srv_held_flush = true
                 } else if act.kind == .ToggleHolderAutoPull {
-                    st.holder.active = act.aux != 0u8
-                    st.holder_dirty = true
-                    st.dirty = true
-                    marrow.Save.mark_dirty()
+                    if lhk_has_bound_holder(st, st.active_player_id) {
+                        st.holder.active = act.aux != 0u8
+                        st.holder_dirty = true
+                        st.dirty = true
+                        marrow.Save.mark_dirty()
+                    }
                 } else if act.kind == .SlotClick {
                     lhk_queue_slot_click(mut st, act.index.to_i32(), act.aux, act.delta.to_i32())
                 }
@@ -14068,10 +14130,12 @@ pub fn on_hud_2d() needs {
                 } else if act.kind == .OpenJeiCategory {
                     lhk_request_jei_category(act.key_bits)
                 } else if act.kind == .ToggleHolderAutoPull {
-                    st.holder.active = act.aux != 0u8
-                    st.holder_dirty = true
-                    st.dirty = true
-                    marrow.Save.mark_dirty()
+                    if lhk_has_bound_holder(st, st.active_player_id) {
+                        st.holder.active = act.aux != 0u8
+                        st.holder_dirty = true
+                        st.dirty = true
+                        marrow.Save.mark_dirty()
+                    }
                 } else if act.kind == .OpenCard {
                     lhk_sync_active_session_to_world(mut st)
                     let _: bool = lhk_open_card_screen_live(mut st, true, NODE_NONE, graph.DIR_NORTH, act.index.to_u8(), act.meta_id.to_u8(), st.active_player_id)
@@ -14150,6 +14214,17 @@ priv fn lhk_apply_ghost_set_c2s(
             return false
         }
     }
+    let on_holder_card: bool = st.active_card_from_holder
+        && (kind == LIVE_SCREEN_CARD || st.active_filter_from_card)
+    if on_holder_card {
+        let owner_ok: bool = sender_id == 0u32
+            || st.active_player_id == 0u32
+            || st.active_player_id == sender_id
+        let holder_pid: u32 = if sender_id != 0u32 { sender_id } else { st.active_player_id }
+        if !owner_ok || !lhk_has_bound_holder(st, holder_pid) {
+            return false
+        }
+    }
     let parent_c: CardConfig = if kind == LIVE_SCREEN_CARD || st.active_filter_from_card {
         lhk_get_active_card(st)
     } else {
@@ -14216,7 +14291,7 @@ priv fn lhk_apply_ghost_set_c2s(
     }
     lhk_put_active_filter(mut st, in_pool, fid, move fdef)
     if applied {
-        if st.active_card_from_holder && (kind == LIVE_SCREEN_CARD || st.active_filter_from_card) {
+        if on_holder_card {
             st.holder_dirty = true
         } else if st.held_edit_kind == LHK_HELD_CARD || st.held_edit_kind == LHK_HELD_FILTER {
             st.held_edit_dirty = true
