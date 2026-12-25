@@ -1060,6 +1060,7 @@ test "gameplay_264_holder_flush_reread_same_slot_swap_and_renamed_empty" {
                 st.held_edit_kind = LHK_HELD_FILTER
                 st.held_edit_slot = 5u16
                 st.held_edit_item_id = ITEM_FILTER_BASIC
+                st.held_edit_meta_id = component.META_ID_EMPTY
                 st.held_edit_dirty = true
                 lhk_release_live_state(handle, persisted, move st)
             }
