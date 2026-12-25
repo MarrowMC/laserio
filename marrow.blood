@@ -2,9 +2,9 @@
 Mod {
     id: "laserio"
     name: "LaserIO (Unofficial Marrow Port)"
-    version: "0.0.6"
+    version: "0.0.7"
     side: .Both
-    sdk: "^0.3.8"
+    sdk: "^0.3.10"
     mc: ["26.4.1"]
     caps: [.Machine, .Render, .WorldRead, .WorldWrite, .Hud, .Input, .Assets, .Net]
     hooks: [

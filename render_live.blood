@@ -44,11 +44,11 @@ pub const LIO_BEAM_DEFAULT_RED_RGBA: u32 = 0xFF20_2054u32
 /// Default LaserIO cyan beam color used for active non-zero channels when beam RGB is default (`0x20E0FF54`).
 pub const LIO_BEAM_ACTIVE_CYAN_RGBA: u32 = 0x20E0_FF54u32
 
-/// `Gpu.particles_draw` blend mode selector for alpha-blended particles (`0`).
-pub const LIO_PARTICLE_BLEND_ALPHA: u8 = 0u8
+/// `Gpu.particles_draw` blend mode selector for alpha-blended particles (`1` since Marrow v0.3.10).
+pub const LIO_PARTICLE_BLEND_ALPHA: u8 = marrow.PARTICLE_BLEND_ALPHA.to_u8()
 
-/// `Gpu.particles_draw` blend mode selector for additive glowing particles (`1`).
-pub const LIO_PARTICLE_BLEND_ADDITIVE: u8 = 1u8
+/// `Gpu.particles_draw` blend mode selector for additive glowing particles (`2` since Marrow v0.3.10).
+pub const LIO_PARTICLE_BLEND_ADDITIVE: u8 = marrow.PARTICLE_BLEND_ADDITIVE.to_u8()
 
 /// Duration in seconds that animated transfer pulse beams/particles remain active after a transfer.
 pub const LIO_TRANSFER_PULSE_WINDOW_SEC: f32 = 0.45f32
