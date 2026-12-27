@@ -1528,6 +1528,12 @@ priv layer LioNoExtractDstWorld(
     fn redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8) {
         provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.redstone_set(dim, x, y, z, power) } }
     }
+    fn redstone_set_sided(dim: i32, x: i32, y: i32, z: i32, weak: [u8; 6], strong: [u8; 6]) {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.redstone_set_sided(dim, x, y, z, weak, strong) } }
+    }
+    fn comparator_signal(dim: i32, x: i32, y: i32, z: i32, face: u8) -> u8 {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.comparator_signal(dim, x, y, z, face) } }
+    }
     fn storage_transfer(
         dim: i32,
         x: i32,

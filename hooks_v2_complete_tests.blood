@@ -1478,3 +1478,319 @@ test "hooks_v2_complete_world_load_resets_esc_and_e_latches" {
         reset_live_state()
     }
 }
+
+@derive(Copy, Eq)
+priv struct LctRsCallLog {
+    pub set_sided_calls: u32,
+    pub comp_calls: u32,
+    pub last_comp_x: i32,
+    pub last_comp_y: i32,
+    pub last_comp_z: i32,
+    pub last_comp_face: u8,
+}
+
+priv layer LctCountingRsWorld(
+    s: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
+    log: std.sync.Shared<std.sync.Mutex<LctRsCallLog>>,
+): LaserWorldIo {
+    fn redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8 {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.redstone_get(dim, x, y, z) } }
+    }
+    fn redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8) {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.redstone_set(dim, x, y, z, power) } }
+    }
+    fn redstone_set_sided(dim: i32, x: i32, y: i32, z: i32, weak: [u8; 6], strong: [u8; 6]) {
+        std.sync.Shared.with_mutex<LctRsCallLog, ()>(log, |mut lg: LctRsCallLog| {
+            lg.set_sided_calls += 1u32
+        })
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.redstone_set_sided(dim, x, y, z, weak, strong) } }
+    }
+    fn comparator_signal(dim: i32, x: i32, y: i32, z: i32, face: u8) -> u8 {
+        std.sync.Shared.with_mutex<LctRsCallLog, ()>(log, |mut lg: LctRsCallLog| {
+            lg.comp_calls += 1u32
+            lg.last_comp_x = x
+            lg.last_comp_y = y
+            lg.last_comp_z = z
+            lg.last_comp_face = face
+        })
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.comparator_signal(dim, x, y, z, face) } }
+    }
+    fn storage_transfer(
+        dim: i32,
+        x: i32,
+        y: i32,
+        z: i32,
+        face: u8,
+        key: resource.ResourceKey,
+        signed_delta: i64,
+        simulate: bool,
+    ) -> marrow.TransferResult {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.storage_transfer(dim, x, y, z, face, key, signed_delta, simulate) } }
+    }
+    fn storage_list(dim: i32, x: i32, y: i32, z: i32, face: u8, mut out: [resource.ResourceStack]) -> u32 {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.storage_list(dim, x, y, z, face, mut out) } }
+    }
+    fn player_inv_transfer(player_id: u32, slot: u16, key: resource.ResourceKey, signed_delta: i64, simulate: bool) -> marrow.TransferResult {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.player_inv_transfer(player_id, slot, key, signed_delta, simulate) } }
+    }
+    fn save_blob(key: u64, data: [u8]) -> bool {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.save_blob(key, data) } }
+    }
+    fn load_blob(key: u64, mut out: [u8]) -> i64 {
+        provide { marrow.SimHost(s) } { provide { LaserWorldV2(0u64) } { LaserWorldIo.load_blob(key, mut out) } }
+    }
+}
+
+test "hooks_v2_redstone_output_sided_weak_strong_reload_and_clear" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+
+    let pid: u32 = 77u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 64.0f64, z: 2.0f64 })
+    marrow.sim_set_active_mod_slot(sim, LCT_SLOT_LASERIO)
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+
+    lct_place(sim, pid, 0i32, 0i32, 64i32, 0i32, BLK_LASER_NODE, graph.DIR_UP)
+    lct_place(sim, pid, 0i32, 4i32, 64i32, 0i32, BLK_LASER_NODE, graph.DIR_UP)
+    lct_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 4i32, 64i32, 0i32)
+
+    provide { marrow.SimHost(sim) } {
+        let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
+        let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
+        assert na != NODE_NONE && nb != NODE_NONE
+
+        let r_in: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_in.mode = RS_CARD_INPUT
+        r_in.rs_channel = 3u8
+        assert live_state_set_card(na, graph.DIR_WEST, 0u64, r_in)
+
+        let r_weak: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_weak.mode = RS_CARD_OUTPUT
+        r_weak.rs_channel = 3u8
+        card_set_rs_strong(mut r_weak, false)
+        assert live_state_set_card(nb, graph.DIR_EAST, 0u64, r_weak)
+
+        let r_strong: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_strong.mode = RS_CARD_OUTPUT
+        r_strong.rs_channel = 3u8
+        card_set_rs_strong(mut r_strong, true)
+        assert live_state_set_card(nb, graph.DIR_NORTH, 0u64, r_strong)
+
+        // Drive real world redstone directly on the block west of Node A.
+        marrow.WorldWrite.redstone_set(0i32, -1i32, 64i32, 0i32, 11u8)
+        on_server_tick()
+
+        // Node B emits weak-only on EAST, weak+strong on NORTH, and 0 on all other faces.
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_EAST) == (11u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_NORTH) == (11u8, 11u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_DOWN) == (0u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_UP) == (0u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (0u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_WEST) == (0u8, 0u8)
+
+        // Legacy private Save blob is no longer written.
+        let probe: [u8; 16] = [0u8; 16]
+        assert marrow.Save.load_blob(LASERIO_SAVE_KEY_REDSTONE, mut probe) <= 0i64
+
+        // Toggle EAST from weak to strong at the same strength.
+        card_set_rs_strong(mut r_weak, true)
+        assert live_state_set_card(nb, graph.DIR_EAST, 0u64, r_weak)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_EAST) == (11u8, 11u8)
+
+        // Signal change updates both active faces.
+        marrow.WorldWrite.redstone_set(0i32, -1i32, 64i32, 0i32, 6u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_EAST) == (6u8, 6u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_NORTH) == (6u8, 6u8)
+
+        // Removing EAST card clears only EAST while NORTH stays powered.
+        assert live_state_set_card(nb, graph.DIR_EAST, 0u64, CardConfig.empty())
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_EAST) == (0u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_NORTH) == (6u8, 6u8)
+
+        // Save, wipe host emitted redstone to simulate restart, and reload: sided strong output returns.
+        on_world_save()
+        marrow.WorldWrite.redstone_set_sided(0i32, 4i32, 64i32, 0i32, [0u8; 6], [0u8; 6])
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_NORTH) == (0u8, 0u8)
+        reset_live_state()
+        on_world_load()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_NORTH) == (6u8, 6u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_EAST) == (0u8, 0u8)
+    }
+
+    // Breaking Node B clears all 6 emitted faces and does not mask future world redstone there.
+    marrow.sim_set_event_context(sim, lct_make_ev(
+        LCT_HOOK_BLOCK_BREAK, pid, 0i32, 4i32, 64i32, 0i32, graph.DIR_UP, 0u8, 0u32, mod_block_hash(BLK_LASER_NODE), 0u64, 0u32,
+    ))
+    provide { marrow.SimHost(sim) } {
+        on_block_break()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_NONE) == (0u8, 0u8)
+        marrow.WorldWrite.redstone_set(0i32, 4i32, 64i32, 0i32, 9u8)
+        assert live_state_redstone_get(0i32, 4i32, 64i32, 0i32) == 9u8
+        reset_live_state()
+    }
+}
+
+test "hooks_v2_redstone_input_comparator_mode_reads_world" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+
+    let pid: u32 = 78u32
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 64.0f64, z: 2.0f64 })
+    marrow.sim_set_active_mod_slot(sim, LCT_SLOT_LASERIO)
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+
+    lct_place(sim, pid, 0i32, 0i32, 64i32, 0i32, BLK_LASER_NODE, graph.DIR_UP)
+    lct_place(sim, pid, 0i32, 4i32, 64i32, 0i32, BLK_LASER_NODE, graph.DIR_UP)
+    lct_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 4i32, 64i32, 0i32)
+
+    provide { marrow.SimHost(sim) } {
+        let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
+        let nb: u32 = live_state_node_at(0i32, 4i32, 64i32, 0i32) ?? NODE_NONE
+        assert na != NODE_NONE && nb != NODE_NONE
+
+        let r_comp: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_comp.mode = RS_CARD_INPUT
+        r_comp.rs_channel = 5u8
+        card_set_rs_comparator(mut r_comp, true)
+        assert live_state_set_card(na, graph.DIR_NORTH, 0u64, r_comp)
+
+        // Co-located output card on Node A NORTH must not suppress comparator input reading.
+        let r_same: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_same.mode = RS_CARD_OUTPUT
+        r_same.rs_channel = 5u8
+        assert live_state_set_card(na, graph.DIR_NORTH, 1u64, r_same)
+
+        let r_out_w: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_out_w.mode = RS_CARD_OUTPUT
+        r_out_w.rs_channel = 5u8
+        assert live_state_set_card(nb, graph.DIR_SOUTH, 0u64, r_out_w)
+
+        let r_out_s: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_out_s.mode = RS_CARD_OUTPUT
+        r_out_s.rs_channel = 5u8
+        card_set_rs_strong(mut r_out_s, true)
+        assert live_state_set_card(nb, graph.DIR_UP, 0u64, r_out_s)
+
+        // Empty -> 1 -> 9 -> 15 -> 0 on container at (0, 64, -1) (north of Node A).
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (0u8, 0u8)
+
+        marrow.sim_set_comparator_signal(sim, 0i32, 0i32, 64i32, -1i32, 1u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (1u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_UP) == (1u8, 1u8)
+
+        marrow.sim_set_comparator_signal(sim, 0i32, 0i32, 64i32, -1i32, 9u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (9u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_UP) == (9u8, 9u8)
+
+        marrow.sim_set_comparator_signal(sim, 0i32, 0i32, 64i32, -1i32, 15u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (15u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_UP) == (15u8, 15u8)
+
+        marrow.sim_set_comparator_signal(sim, 0i32, 0i32, 64i32, -1i32, 0u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (0u8, 0u8)
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_UP) == (0u8, 0u8)
+
+        // Threshold and sneaky_face: card installed on WEST reading EAST container at (1, 64, 0).
+        let r_sneaky: CardConfig = CardConfig.new(CARD_REDSTONE)
+        r_sneaky.mode = RS_CARD_INPUT
+        r_sneaky.rs_channel = 5u8
+        r_sneaky.rs_threshold = 10u8
+        r_sneaky.sneaky_face = graph.DIR_EAST.to_i8()
+        card_set_rs_comparator(mut r_sneaky, true)
+        assert live_state_set_card(na, graph.DIR_WEST, 0u64, r_sneaky)
+
+        marrow.sim_set_comparator_signal(sim, 0i32, 1i32, 64i32, 0i32, 9u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (0u8, 0u8)
+
+        marrow.sim_set_comparator_signal(sim, 0i32, 1i32, 64i32, 0i32, 10u8)
+        on_server_tick()
+        assert marrow.WorldRead.redstone_signal(0i32, 4i32, 64i32, 0i32, prim.FACE_SOUTH) == (10u8, 0u8)
+
+        reset_live_state()
+    }
+}
+
+test "hooks_v2_redstone_no_redundant_writes_and_comparator_face_dedup" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let log = std.sync.Shared.new_mutex<LctRsCallLog>(LctRsCallLog {
+        set_sided_calls: 0u32,
+        comp_calls: 0u32,
+        last_comp_x: 0i32,
+        last_comp_y: 0i32,
+        last_comp_z: 0i32,
+        last_comp_face: 255u8,
+    })
+    defer std.sync.Shared.release_mutex<LctRsCallLog>(move log)
+
+    let meta: component.ComponentInternTable = component.ComponentInternTable.new()
+    let w: LaserWorld = LaserWorld.new(4u64)
+    let n0: u32 = LaserWorld.add_node(mut w, 0i32, graph.pack_pos(0i32, 64i32, 0i32), LaserBlockKind.Node, graph.DIR_UP)
+
+    let r_out: CardConfig = CardConfig.new(CARD_REDSTONE)
+    r_out.mode = RS_CARD_OUTPUT
+    r_out.rs_channel = 2u8
+    assert LaserWorld.set_card(mut w, n0, graph.DIR_EAST, 0u64, r_out)
+
+    // No comparator cards and output stays 0 -> 0 writes, 0 comparator reads.
+    let _ = provide { LctCountingRsWorld(sim, log) } { LaserWorld.step_live(mut w, meta) }
+    let l0: LctRsCallLog = std.sync.Shared.with_mutex<LctRsCallLog, LctRsCallLog>(log, |mut lg: LctRsCallLog| -> LctRsCallLog { lg })
+    assert l0.set_sided_calls == 0u32 && l0.comp_calls == 0u32
+
+    // Two comparator cards targeting NORTH share one sample on (0, 64, -1) outward face SOUTH.
+    let c1: CardConfig = CardConfig.new(CARD_REDSTONE)
+    c1.mode = RS_CARD_INPUT
+    c1.rs_channel = 2u8
+    card_set_rs_comparator(mut c1, true)
+    let c2: CardConfig = c1
+    c2.rs_channel = 6u8
+    assert LaserWorld.set_card(mut w, n0, graph.DIR_NORTH, 0u64, c1)
+    assert LaserWorld.set_card(mut w, n0, graph.DIR_NORTH, 1u64, c2)
+
+    marrow.sim_set_comparator_signal(sim, 0i32, 0i32, 64i32, -1i32, 7u8)
+    let _ = provide { LctCountingRsWorld(sim, log) } { LaserWorld.step_live(mut w, meta) }
+    let l1: LctRsCallLog = std.sync.Shared.with_mutex<LctRsCallLog, LctRsCallLog>(log, |mut lg: LctRsCallLog| -> LctRsCallLog { lg })
+    assert l1.set_sided_calls == 1u32
+    assert l1.comp_calls == 1u32
+    assert l1.last_comp_x == 0i32 && l1.last_comp_y == 64i32 && l1.last_comp_z == -1i32
+    assert l1.last_comp_face == graph.DIR_SOUTH
+
+    // Unchanged tick emits no redundant redstone_set_sided call.
+    let st_same: StepStats = provide { LctCountingRsWorld(sim, log) } { LaserWorld.step_live(mut w, meta) }
+    let l2: LctRsCallLog = std.sync.Shared.with_mutex<LctRsCallLog, LctRsCallLog>(log, |mut lg: LctRsCallLog| -> LctRsCallLog { lg })
+    assert st_same.redstone_faces_changed == 0u32
+    assert l2.set_sided_calls == 1u32
+    assert l2.comp_calls == 2u32
+
+    // Toggling strong flag at the same power emits exactly one write.
+    card_set_rs_strong(mut r_out, true)
+    assert LaserWorld.set_card(mut w, n0, graph.DIR_EAST, 0u64, r_out)
+    let _ = provide { LctCountingRsWorld(sim, log) } { LaserWorld.step_live(mut w, meta) }
+    let l3: LctRsCallLog = std.sync.Shared.with_mutex<LctRsCallLog, LctRsCallLog>(log, |mut lg: LctRsCallLog| -> LctRsCallLog { lg })
+    assert l3.set_sided_calls == 2u32
+
+    // Removing the output card emits exactly one clearing write, then none on the following tick.
+    let _ = LaserWorld.remove_card(mut w, n0, graph.DIR_EAST, 0u64)
+    let _ = provide { LctCountingRsWorld(sim, log) } { LaserWorld.step_live(mut w, meta) }
+    let _ = provide { LctCountingRsWorld(sim, log) } { LaserWorld.step_live(mut w, meta) }
+    let l4: LctRsCallLog = std.sync.Shared.with_mutex<LctRsCallLog, LctRsCallLog>(log, |mut lg: LctRsCallLog| -> LctRsCallLog { lg })
+    assert l4.set_sided_calls == 3u32
+    provide { marrow.SimHost(sim) } {
+        assert marrow.WorldRead.redstone_signal(0i32, 0i32, 64i32, 0i32, prim.FACE_EAST) == (0u8, 0u8)
+    }
+}
