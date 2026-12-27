@@ -1358,6 +1358,24 @@ pub fn LaserWorld.redstone_direct_output(w: LaserWorld, node: u32, face: u8) -> 
     if (raw & 0x10u8) != 0u8 { raw & 0x0Fu8 } else { 0u8 }
 }
 
+priv fn unpack_face_rs_out(face_rs_out: [u8; 6]) -> ([u8; 6], [u8; 6], bool) {
+    let weak: [u8; 6] = [0u8; 6]
+    let strong: [u8; 6] = [0u8; 6]
+    let any: bool = false
+    let f: u64 = 0u64
+    while f < FACE_COUNT {
+        let raw: u8 = face_rs_out[f]
+        let fv: u8 = raw & 0x0Fu8
+        weak[f] = fv
+        strong[f] = if (raw & 0x10u8) != 0u8 { fv } else { 0u8 }
+        if fv > 0u8 {
+            any = true
+        }
+        f += 1u64
+    }
+    (weak, strong, any)
+}
+
 /// Returns the resolved 16-channel network redstone strength (`0..=15`) observed at `node`.
 pub fn LaserWorld.network_redstone(w: LaserWorld, node: u32, channel: u8) -> u8 {
     graph.RedstoneNet.read_node(w.rs_net, w.grid.csr, node, channel)
@@ -4896,6 +4914,7 @@ pub fn LaserWorld.step_live(mut w: LaserWorld, meta: component.ComponentInternTa
                 }
                 f += 1u8
             }
+            let comp_sampled_mask: u8 = 0u8
             f = 0u8
             while f < graph.DIR_COUNT {
                 let fu: u64 = f.to_u64()
@@ -4910,6 +4929,14 @@ pub fn LaserWorld.step_live(mut w: LaserWorld, meta: component.ComponentInternTa
                         let is_comp: bool = card_rs_comparator(c)
                         if (out_face_mask & (1u8 << eff)) == 0u8 || is_comp {
                             let raw_sig: u8 = if is_comp {
+                                let ebit: u8 = 1u8 << eff
+                                if (comp_sampled_mask & ebit) == 0u8 {
+                                    let cpos: u64 = graph.offset_pos(npos, eff)
+                                    let (cx, cy, cz) = graph.unpack_pos(cpos)
+                                    let cside: u8 = graph.dir_opposite(eff)
+                                    w.face_rs_comp[ni][eff.to_u64()] = LaserWorldIo.comparator_signal(ndim, cx, cy, cz, cside) & 0x0Fu8
+                                    comp_sampled_mask = comp_sampled_mask | ebit
+                                }
                                 w.face_rs_comp[ni][eff.to_u64()]
                             } else {
                                 w.face_rs_in[ni][eff.to_u64()]
@@ -5025,16 +5052,11 @@ pub fn LaserWorld.step_live(mut w: LaserWorld, meta: component.ComponentInternTa
                 f += 1u8
             }
             let ch_mask: u8 = 0u8
-            let block_max_rs: u8 = 0u8
             let (nx, ny, nz) = graph.unpack_pos(w.grid.node_pos[ni])
             let ndim: i32 = w.grid.node_dim[ni]
             f = 0u8
             while f < graph.DIR_COUNT {
                 let fu: u64 = f.to_u64()
-                let fv: u8 = new_out[fu] & 0x0Fu8
-                if fv > block_max_rs {
-                    block_max_rs = fv
-                }
                 if w.face_rs_out[ni][fu] != new_out[fu] {
                     w.face_rs_out[ni][fu] = new_out[fu]
                     ch_mask = ch_mask | (1u8 << f)
@@ -5043,7 +5065,8 @@ pub fn LaserWorld.step_live(mut w: LaserWorld, meta: component.ComponentInternTa
                 f += 1u8
             }
             if ch_mask != 0u8 {
-                LaserWorldIo.redstone_set(ndim, nx, ny, nz, block_max_rs)
+                let (weak_out, strong_out, _) = unpack_face_rs_out(new_out)
+                LaserWorldIo.redstone_set_sided(ndim, nx, ny, nz, weak_out, strong_out)
             }
             w.face_rs_changed[ni] = ch_mask
         }

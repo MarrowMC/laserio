@@ -1304,80 +1304,39 @@ priv fn lhk_map_ui_slot_action(
 // Private `LaserWorldIo` Adapter Over Capability-Split SDK v2 Services
 // ---------------------------------------------------------------------------
 
-priv const LHK_MAGIC_RS: u32 = 0x3153_524Cu32
-priv const LHK_RS_MAX_ENTRIES: u64 = 256u64
-priv const LHK_RS_ENTRY_BYTES: u64 = 16u64
-priv const LHK_RS_HDR_BYTES: u64 = 8u64
-priv const LHK_RS_BUF_BYTES: u64 = 4104u64
 priv const LHK_RENDER_MAX_DIST: f32 = 256.0f32
 
-priv fn lhk_redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8 needs { marrow.WorldRead, marrow.Save } {
-    let buf: [u8; 4104] = [0u8; 4104]
-    let n: i64 = marrow.Save.load_blob(LASERIO_SAVE_KEY_REDSTONE, mut buf)
-    if n >= LHK_RS_HDR_BYTES.to_i64() && wire.get_u32_le(buf, 0u64) == LHK_MAGIC_RS {
-        let nu: u64 = n.to_u64()
-        let cnt_raw: u64 = wire.get_u32_le(buf, 4u64).to_u64()
-        let max_fit: u64 = (if nu > LHK_RS_BUF_BYTES { LHK_RS_BUF_BYTES } else { nu } - LHK_RS_HDR_BYTES) / LHK_RS_ENTRY_BYTES
-        let cnt: u64 = if cnt_raw < max_fit { cnt_raw } else { max_fit }
-        let target_pos: u64 = marrow.pack_block_pos(x, y, z)
-        let i: u64 = 0u64
-        while i < cnt {
-            let off: u64 = LHK_RS_HDR_BYTES + i * LHK_RS_ENTRY_BYTES
-            if wire.get_i32_le(buf, off) == dim && wire.get_u64_le(buf, off + 4u64) == target_pos {
-                return buf[off + 12u64] & 0x0Fu8
-            }
-            i += 1u64
-        }
-    }
+priv fn lhk_redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8 needs { marrow.WorldRead } {
     marrow.WorldRead.redstone_get(dim, x, y, z) & 0x0Fu8
 }
 
-priv fn lhk_redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8) needs { marrow.WorldWrite, marrow.Save } {
-    let clamped: u8 = if power > 15u8 { 15u8 } else { power }
-    let buf: [u8; 4104] = [0u8; 4104]
-    let n: i64 = marrow.Save.load_blob(LASERIO_SAVE_KEY_REDSTONE, mut buf)
-    let cnt: u64 = 0u64
-    if n >= LHK_RS_HDR_BYTES.to_i64() && wire.get_u32_le(buf, 0u64) == LHK_MAGIC_RS {
-        let nu: u64 = n.to_u64()
-        let cnt_raw: u64 = wire.get_u32_le(buf, 4u64).to_u64()
-        let max_fit: u64 = (if nu > LHK_RS_BUF_BYTES { LHK_RS_BUF_BYTES } else { nu } - LHK_RS_HDR_BYTES) / LHK_RS_ENTRY_BYTES
-        cnt = if cnt_raw < max_fit { cnt_raw } else { max_fit }
-    } else {
-        wire.put_u32_le(mut buf, 0u64, LHK_MAGIC_RS)
-        wire.put_u32_le(mut buf, 4u64, 0u32)
+priv fn lhk_redstone_set_sided(
+    dim: i32,
+    x: i32,
+    y: i32,
+    z: i32,
+    weak: [u8; 6],
+    strong: [u8; 6],
+) needs { marrow.WorldWrite } {
+    let cw: [u8; 6] = [0u8; 6]
+    let cs: [u8; 6] = [0u8; 6]
+    let f: u64 = 0u64
+    while f < FACE_COUNT {
+        cw[f] = if weak[f] > 15u8 { 15u8 } else { weak[f] }
+        cs[f] = if strong[f] > 15u8 { 15u8 } else { strong[f] }
+        f += 1u64
     }
-    let target_pos: u64 = marrow.pack_block_pos(x, y, z)
-    let found: bool = false
-    let i: u64 = 0u64
-    while i < cnt {
-        let off: u64 = LHK_RS_HDR_BYTES + i * LHK_RS_ENTRY_BYTES
-        if wire.get_i32_le(buf, off) == dim && wire.get_u64_le(buf, off + 4u64) == target_pos {
-            buf[off + 12u64] = clamped
-            found = true
-            break
-        }
-        i += 1u64
-    }
-    if !found {
-        let dst: u64 = if cnt < LHK_RS_MAX_ENTRIES {
-            let d: u64 = cnt
-            cnt += 1u64
-            d
-        } else {
-            LHK_RS_MAX_ENTRIES - 1u64
-        }
-        let off: u64 = LHK_RS_HDR_BYTES + dst * LHK_RS_ENTRY_BYTES
-        wire.put_i32_le(mut buf, off, dim)
-        wire.put_u64_le(mut buf, off + 4u64, target_pos)
-        buf[off + 12u64] = clamped
-        buf[off + 13u64] = 0u8
-        buf[off + 14u64] = 0u8
-        buf[off + 15u64] = 0u8
-        wire.put_u32_le(mut buf, 4u64, cnt.to_u32())
-    }
-    let total_len: u64 = LHK_RS_HDR_BYTES + cnt * LHK_RS_ENTRY_BYTES
-    let _: bool = marrow.Save.save_blob(LASERIO_SAVE_KEY_REDSTONE, buf[0u64..total_len])
+    marrow.WorldWrite.redstone_set_sided(dim, x, y, z, cw, cs)
     marrow.WorldWrite.mark_section_dirty(dim, lhk_chunk_coord(x), lhk_chunk_coord(y), lhk_chunk_coord(z))
+}
+
+priv fn lhk_redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8) needs { marrow.WorldWrite } {
+    let clamped: u8 = if power > 15u8 { 15u8 } else { power }
+    lhk_redstone_set_sided(dim, x, y, z, [clamped; 6], [clamped; 6])
+}
+
+priv fn lhk_comparator_signal(dim: i32, x: i32, y: i32, z: i32, face: u8) -> u8 needs { marrow.WorldRead } {
+    marrow.WorldRead.comparator_signal(dim, x, y, z, face) & 0x0Fu8
 }
 
 priv const LHK_PORT_HASH_INLINE_CAP: u64 = 128u64
@@ -2157,6 +2116,8 @@ priv fn lhk_v2_storage_list(
 pub service LaserWorldIo {
     fn redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8
     fn redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8)
+    fn redstone_set_sided(dim: i32, x: i32, y: i32, z: i32, weak: [u8; 6], strong: [u8; 6])
+    fn comparator_signal(dim: i32, x: i32, y: i32, z: i32, face: u8) -> u8
     fn storage_transfer(dim: i32, x: i32, y: i32, z: i32, face: u8, key: resource.ResourceKey, signed_delta: i64, simulate: bool) -> marrow.TransferResult
     fn storage_list(dim: i32, x: i32, y: i32, z: i32, face: u8, mut out: [resource.ResourceStack]) -> u32
     fn player_inv_transfer(player_id: u32, slot: u16, key: resource.ResourceKey, signed_delta: i64, simulate: bool) -> marrow.TransferResult
@@ -2172,6 +2133,12 @@ priv layer LaserWorldV2(pctx_h: u64): LaserWorldIo needs {
 } {
     fn redstone_get(dim: i32, x: i32, y: i32, z: i32) -> u8 { lhk_redstone_get(dim, x, y, z) }
     fn redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8) { lhk_redstone_set(dim, x, y, z, power) }
+    fn redstone_set_sided(dim: i32, x: i32, y: i32, z: i32, weak: [u8; 6], strong: [u8; 6]) {
+        lhk_redstone_set_sided(dim, x, y, z, weak, strong)
+    }
+    fn comparator_signal(dim: i32, x: i32, y: i32, z: i32, face: u8) -> u8 {
+        lhk_comparator_signal(dim, x, y, z, face)
+    }
     fn storage_transfer(dim: i32, x: i32, y: i32, z: i32, face: u8, key: resource.ResourceKey, signed_delta: i64, simulate: bool) -> marrow.TransferResult {
         lhk_v2_storage_transfer(pctx_h, dim, x, y, z, face, key, signed_delta, simulate)
     }
@@ -7803,25 +7770,17 @@ priv fn lhk_hydrate_clot_data(mut st: LaserLiveState) needs { marrow.Data } {
     }
 }
 
-priv fn lhk_republish_loaded_redstone(w: LaserWorld) needs { marrow.WorldWrite, marrow.Save } {
+priv fn lhk_republish_loaded_redstone(w: LaserWorld) needs { marrow.WorldWrite } {
     let slots: u64 = graph.GridManager.slot_count(w.grid).to_u64()
     let ni: u64 = 0u64
     while ni < slots {
         let nid: u32 = ni.to_u32()
         if LaserWorld.is_alive(w, nid) && LaserWorld.is_loaded(w, nid) {
-            let max_rs: u8 = 0u8
-            let f: u64 = 0u64
-            while f < FACE_COUNT {
-                let fv: u8 = w.face_rs_out[ni][f] & 0x0Fu8
-                if fv > max_rs {
-                    max_rs = fv
-                }
-                f += 1u64
-            }
-            if max_rs > 0u8 {
+            let (weak, strong, any) = unpack_face_rs_out(w.face_rs_out[ni])
+            if any {
                 let ndim: i32 = w.grid.node_dim[ni]
                 let (nx, ny, nz) = graph.unpack_pos(w.grid.node_pos[ni])
-                lhk_redstone_set(ndim, nx, ny, nz, max_rs)
+                lhk_redstone_set_sided(ndim, nx, ny, nz, weak, strong)
             }
         }
         ni += 1u64
@@ -12526,7 +12485,7 @@ priv fn lhk_apply_block_break(
                 st.close_screen_calls += 1u64
             }
             lhk_portbus_unregister_at(mut st, dim, x, y, z)
-            lhk_redstone_set(dim, x, y, z, 0u8)
+            lhk_redstone_set_sided(dim, x, y, z, [0u8; 6], [0u8; 6])
             // Vanilla block loot tables own the bare self-block drop (1x Survival, 0x Creative).
             // Only spawn LaserIO-owned internal contents (installed cards and node overclockers)
             // by clearing block_kind, and suppress all drops when breaking in Creative mode.
@@ -15084,7 +15043,7 @@ pub fn live_state_deposit_holder(item_id: u32, count: u8) -> u8 needs { marrow.S
     }
 }
 
-/// Sets the persisted redstone override power (`0..=15`) at `(dim, x, y, z)` via `LaserWorldV2`.
+/// Sets omnidirectional world redstone power (`0..=15`) at `(dim, x, y, z)` via `LaserWorldV2`.
 pub fn live_state_redstone_set(dim: i32, x: i32, y: i32, z: i32, power: u8) needs {
     marrow.Core,
     marrow.WorldRead,

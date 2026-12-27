@@ -856,7 +856,7 @@ pub fn laserio_emit_live_world_beams(
 /// `marrow.Save` blob key storing the host-staged render camera pose (`"LIOCAM01"`).
 pub const LASERIO_SAVE_KEY_CAMERA: u64 = 0x4C49_4F43_414D_3031u64
 
-/// `marrow.Save` blob key storing `LaserWorldV2.redstone_set` power overrides (`"LIORST01"`).
+/// Legacy unused `marrow.Save` blob key formerly used for redstone overrides (`"LIORST01"`).
 pub const LASERIO_SAVE_KEY_REDSTONE: u64 = 0x4C49_4F52_5354_3031u64
 
 /// Base encoded byte length of a `LaserRenderCamera` blob (`magic + dim + x + y + z = 32 B`).
