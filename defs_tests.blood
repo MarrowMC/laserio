@@ -486,18 +486,22 @@ test "build_laserio_mcnt_clot delegates to full standalone clot with models, tex
     assert pack.lookup_asset(raw, "assets/laserio/lang/en_us.json") is .Some(_)
     assert pack.lookup_asset(raw, "data/laserio/loot_table/blocks/laser_node.json") is .Some(_)
     assert pack.lookup_asset(raw, "data/laserio/tags/item/filters.json") is .Some(_)
+    assert pack.lookup_asset(raw, "data/laserio/tags/item/chemical_card_circuit.json") is .Some(_)
+    assert pack.lookup_asset(raw, "data/c/tags/item/circuits/basic.json") is .None
     assert pack.lookup_asset(raw, "data/minecraft/tags/block/mineable/pickaxe.json") is .Some(_)
     assert content.clot_models_pack(raw).len() > 0u64
     assert content.clot_localization(raw).len() > 0u64
     assert text.locale_count(content.clot_localization(raw)) == LASERIO_LOCALE_KEY_COUNT
 
-    // All 30 exported recipe JSONs use Minecraft 26.4.1 bare-string ingredients (no legacy {"item":...}).
+    // All 30 exported recipe JSONs use Minecraft 26.4.1 bare-string ingredients (no legacy {"item":...} or {"tag":...}).
     let rid: u32 = 1u32
     while rid <= LASERIO_RECIPE_TOTAL {
         let rj: str = build_laserio_recipe_json(rid)
         assert !rj.contains("{\"item\":")
+        assert !rj.contains("{\"tag\":")
         rid += 1u32
     }
+    assert build_laserio_recipe_json(RECIPE_CARD_CHEMICAL).contains("#laserio:chemical_card_circuit")
 
     // Embeds the tag-expanded MRCP v2 recipe graph.
     let mrcp_tagged: Vec<u8> = build_laserio_recipe_mrcp_tagged()

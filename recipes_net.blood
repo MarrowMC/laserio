@@ -2999,7 +2999,7 @@ pub fn build_laserio_recipe_json(recipe_id: u32) -> str {
         12u32 => lrn_card_recipe_json("card_fluid", "minecraft:bucket"),
         13u32 => lrn_card_recipe_json("card_energy", "minecraft:redstone_block"),
         14u32 => lrn_card_recipe_json("card_redstone", "minecraft:redstone"),
-        15u32 => lrn_card_recipe_json("card_chemical", "minecraft:comparator"),
+        15u32 => lrn_card_recipe_json("card_chemical", "#laserio:chemical_card_circuit"),
         16u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"igi\",\"gqg\",\"igi\"],\"key\":{\"i\":\"minecraft:iron_bars\",\"g\":\"minecraft:glass_pane\",\"q\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:filter_basic\",\"count\":4}}",
         17u32 => lrn_filter_upgrade_json("filter_count", "observer"),
         18u32 => lrn_filter_upgrade_json("filter_tag", "paper"),

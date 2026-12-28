@@ -4,7 +4,7 @@
   "group": "laserio",
   "key": {
     "g": "#c:nuggets/gold",
-    "l": "#c:circuits/basic",
+    "l": "#laserio:chemical_card_circuit",
     "p": "laserio:logic_chip",
     "q": "#c:gems/quartz",
     "r": "#c:dusts/redstone"
