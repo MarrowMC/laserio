@@ -2937,9 +2937,9 @@ priv fn lrn_str_from_bytes(move b: std.bytes.Bytes) -> str {
 
 priv fn lrn_card_recipe_json(out_id: str, center_item: str) -> str {
     let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(280u64)
-    b.push_str("{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"rlr\",\"qpq\",\"ggg\"],\"key\":{\"r\":{\"item\":\"minecraft:redstone\"},\"l\":{\"item\":\"")
+    b.push_str("{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"rlr\",\"qpq\",\"ggg\"],\"key\":{\"r\":\"minecraft:redstone\",\"l\":\"")
     b.push_str(center_item)
-    b.push_str("\"},\"q\":{\"item\":\"minecraft:quartz\"},\"p\":{\"item\":\"laserio:logic_chip\"},\"g\":{\"item\":\"minecraft:gold_nugget\"}},\"result\":{\"id\":\"laserio:")
+    b.push_str("\",\"q\":\"minecraft:quartz\",\"p\":\"laserio:logic_chip\",\"g\":\"minecraft:gold_nugget\"},\"result\":{\"id\":\"laserio:")
     b.push_str(out_id)
     b.push_str("\",\"count\":1}}")
     lrn_str_from_bytes(move b)
@@ -2953,9 +2953,9 @@ priv fn lrn_shapeless_clear_json(item_id: str, is_card: bool) -> str {
     } else {
         b.push_str("laserio")
     }
-    b.push_str("\",\"ingredients\":[{\"item\":\"laserio:")
+    b.push_str("\",\"ingredients\":[\"laserio:")
     b.push_str(item_id)
-    b.push_str("\"}],\"result\":{\"id\":\"laserio:")
+    b.push_str("\"],\"result\":{\"id\":\"laserio:")
     b.push_str(item_id)
     b.push_str("\",\"count\":1}}")
     lrn_str_from_bytes(move b)
@@ -2963,36 +2963,36 @@ priv fn lrn_shapeless_clear_json(item_id: str, is_card: bool) -> str {
 
 priv fn lrn_filter_upgrade_json(out_id: str, extra: str) -> str {
     let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(200u64)
-    b.push_str("{\"type\":\"minecraft:crafting_shapeless\",\"category\":\"misc\",\"group\":\"laserio\",\"ingredients\":[{\"item\":\"laserio:filter_basic\"},{\"item\":\"minecraft:")
+    b.push_str("{\"type\":\"minecraft:crafting_shapeless\",\"category\":\"misc\",\"group\":\"laserio\",\"ingredients\":[\"laserio:filter_basic\",\"minecraft:")
     b.push_str(extra)
-    b.push_str("\"}],\"result\":{\"id\":\"laserio:")
+    b.push_str("\"],\"result\":{\"id\":\"laserio:")
     b.push_str(out_id)
     b.push_str("\",\"count\":1}}")
     lrn_str_from_bytes(move b)
 }
 
-/// Returns a vanilla-compatible `1.21+` datapack recipe JSON for `recipe_id` (`1..=30`).
-/// `laserio:cardclear` recipes are normalized to `minecraft:crafting_shapeless` with
-/// `"group":"laserio_cardclear"` so vanilla recipe loading succeeds while Marrow intercepts
-/// 3-stage remainder execution via `apply_card_clear_stack`.
+/// Returns a vanilla-compatible Minecraft `26.4.1` datapack recipe JSON for `recipe_id` (`1..=30`)
+/// using bare-string ingredient entries. `laserio:cardclear` recipes are normalized to
+/// `minecraft:crafting_shapeless` with `"group":"laserio_cardclear"` so vanilla recipe loading
+/// succeeds while Marrow intercepts 3-stage remainder execution via `apply_card_clear_stack`.
 pub fn build_laserio_recipe_json(recipe_id: u32) -> str {
     match recipe_id {
-        1u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"igi\",\"gbg\",\"igi\"],\"key\":{\"i\":{\"item\":\"minecraft:iron_ingot\"},\"g\":{\"item\":\"minecraft:glass_pane\"},\"b\":{\"item\":\"laserio:laser_connector\"}},\"result\":{\"id\":\"laserio:laser_node\",\"count\":1}}",
-        2u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\" g \",\"rbr\",\"iii\"],\"key\":{\"g\":{\"item\":\"minecraft:glass\"},\"r\":{\"item\":\"minecraft:redstone\"},\"b\":{\"item\":\"laserio:logic_chip\"},\"i\":{\"item\":\"minecraft:iron_ingot\"}},\"result\":{\"id\":\"laserio:laser_connector\",\"count\":1}}",
-        3u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"ede\",\"rbr\",\"iii\"],\"key\":{\"e\":{\"item\":\"minecraft:ender_pearl\"},\"d\":{\"item\":\"minecraft:diamond\"},\"r\":{\"item\":\"minecraft:redstone\"},\"b\":{\"item\":\"laserio:laser_connector\"},\"i\":{\"item\":\"minecraft:gold_ingot\"}},\"result\":{\"id\":\"laserio:laser_connector_advanced\",\"count\":1}}",
-        4u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"rgr\",\"cqc\",\"rgr\"],\"key\":{\"r\":{\"item\":\"minecraft:redstone\"},\"g\":{\"item\":\"minecraft:gold_nugget\"},\"c\":{\"item\":\"minecraft:clay_ball\"},\"q\":{\"item\":\"minecraft:quartz_block\"}},\"result\":{\"id\":\"laserio:logic_chip_raw\",\"count\":4}}",
-        5u32 => "{\"type\":\"minecraft:smelting\",\"category\":\"misc\",\"cookingtime\":100,\"experience\":1.0,\"ingredient\":{\"item\":\"laserio:logic_chip_raw\"},\"result\":{\"id\":\"laserio:logic_chip\",\"count\":1}}",
-        6u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"i i\",\" b \",\" i \"],\"key\":{\"i\":{\"item\":\"minecraft:iron_ingot\"},\"b\":{\"item\":\"laserio:logic_chip\"}},\"result\":{\"id\":\"laserio:laser_wrench\",\"count\":1}}",
-        7u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"i i\",\"cbc\",\"i i\"],\"key\":{\"i\":{\"item\":\"minecraft:iron_ingot\"},\"c\":{\"item\":\"minecraft:chest\"},\"b\":{\"item\":\"laserio:logic_chip\"}},\"result\":{\"id\":\"laserio:card_holder\",\"count\":1}}",
-        8u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"i i\",\"cbc\",\"i i\"],\"key\":{\"i\":{\"item\":\"minecraft:iron_ingot\"},\"c\":{\"item\":\"minecraft:paper\"},\"b\":{\"item\":\"laserio:logic_chip\"}},\"result\":{\"id\":\"laserio:card_cloner\",\"count\":1}}",
-        9u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\" g \",\"rpr\",\"ggg\"],\"key\":{\"g\":{\"item\":\"minecraft:gold_ingot\"},\"r\":{\"item\":\"minecraft:redstone\"},\"p\":{\"item\":\"laserio:logic_chip\"}},\"result\":{\"id\":\"laserio:overclocker_card\",\"count\":1}}",
-        10u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\" g \",\"rpr\",\"ggg\"],\"key\":{\"g\":{\"item\":\"minecraft:diamond\"},\"r\":{\"item\":\"minecraft:redstone\"},\"p\":{\"item\":\"laserio:logic_chip\"}},\"result\":{\"id\":\"laserio:overclocker_node\",\"count\":1}}",
+        1u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"igi\",\"gbg\",\"igi\"],\"key\":{\"i\":\"minecraft:iron_ingot\",\"g\":\"minecraft:glass_pane\",\"b\":\"laserio:laser_connector\"},\"result\":{\"id\":\"laserio:laser_node\",\"count\":1}}",
+        2u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\" g \",\"rbr\",\"iii\"],\"key\":{\"g\":\"minecraft:glass\",\"r\":\"minecraft:redstone\",\"b\":\"laserio:logic_chip\",\"i\":\"minecraft:iron_ingot\"},\"result\":{\"id\":\"laserio:laser_connector\",\"count\":1}}",
+        3u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"ede\",\"rbr\",\"iii\"],\"key\":{\"e\":\"minecraft:ender_pearl\",\"d\":\"minecraft:diamond\",\"r\":\"minecraft:redstone\",\"b\":\"laserio:laser_connector\",\"i\":\"minecraft:gold_ingot\"},\"result\":{\"id\":\"laserio:laser_connector_advanced\",\"count\":1}}",
+        4u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"rgr\",\"cqc\",\"rgr\"],\"key\":{\"r\":\"minecraft:redstone\",\"g\":\"minecraft:gold_nugget\",\"c\":\"minecraft:clay_ball\",\"q\":\"minecraft:quartz_block\"},\"result\":{\"id\":\"laserio:logic_chip_raw\",\"count\":4}}",
+        5u32 => "{\"type\":\"minecraft:smelting\",\"category\":\"misc\",\"cookingtime\":100,\"experience\":1.0,\"ingredient\":\"laserio:logic_chip_raw\",\"result\":{\"id\":\"laserio:logic_chip\",\"count\":1}}",
+        6u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"i i\",\" b \",\" i \"],\"key\":{\"i\":\"minecraft:iron_ingot\",\"b\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:laser_wrench\",\"count\":1}}",
+        7u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"i i\",\"cbc\",\"i i\"],\"key\":{\"i\":\"minecraft:iron_ingot\",\"c\":\"minecraft:chest\",\"b\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:card_holder\",\"count\":1}}",
+        8u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"i i\",\"cbc\",\"i i\"],\"key\":{\"i\":\"minecraft:iron_ingot\",\"c\":\"minecraft:paper\",\"b\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:card_cloner\",\"count\":1}}",
+        9u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\" g \",\"rpr\",\"ggg\"],\"key\":{\"g\":\"minecraft:gold_ingot\",\"r\":\"minecraft:redstone\",\"p\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:overclocker_card\",\"count\":1}}",
+        10u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\" g \",\"rpr\",\"ggg\"],\"key\":{\"g\":\"minecraft:diamond\",\"r\":\"minecraft:redstone\",\"p\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:overclocker_node\",\"count\":1}}",
         11u32 => lrn_card_recipe_json("card_item", "minecraft:lapis_lazuli"),
         12u32 => lrn_card_recipe_json("card_fluid", "minecraft:bucket"),
         13u32 => lrn_card_recipe_json("card_energy", "minecraft:redstone_block"),
         14u32 => lrn_card_recipe_json("card_redstone", "minecraft:redstone"),
         15u32 => lrn_card_recipe_json("card_chemical", "minecraft:comparator"),
-        16u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"igi\",\"gqg\",\"igi\"],\"key\":{\"i\":{\"item\":\"minecraft:iron_bars\"},\"g\":{\"item\":\"minecraft:glass_pane\"},\"q\":{\"item\":\"laserio:logic_chip\"}},\"result\":{\"id\":\"laserio:filter_basic\",\"count\":4}}",
+        16u32 => "{\"type\":\"minecraft:crafting_shaped\",\"category\":\"misc\",\"group\":\"laserio\",\"pattern\":[\"igi\",\"gqg\",\"igi\"],\"key\":{\"i\":\"minecraft:iron_bars\",\"g\":\"minecraft:glass_pane\",\"q\":\"laserio:logic_chip\"},\"result\":{\"id\":\"laserio:filter_basic\",\"count\":4}}",
         17u32 => lrn_filter_upgrade_json("filter_count", "observer"),
         18u32 => lrn_filter_upgrade_json("filter_tag", "paper"),
         19u32 => lrn_filter_upgrade_json("filter_mod", "book"),

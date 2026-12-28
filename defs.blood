@@ -776,30 +776,20 @@ pub fn build_laserio_clot() -> Vec<u8> {
     packed.clot
 }
 
-/// Builds a lean, deterministic, BLAKE3-256-sealed companion `.clot` containing only
-/// `laserio`'s `MCNT` + `MSHP` content definitions (`SECT_CONTENT_DEFS`), the 3 `1.21.1`
-/// block item parent models, and all 20 vanilla-safe `26.1.2` client item definitions
-/// (`assets/laserio/items/*.json`).
+/// Builds the canonical deterministic, BLAKE3-256-sealed `.clot` image exported by
+/// `marrow pack` and `marrow fuse` (rank-1 `build_<mod>_mcnt_clot` entrypoint).
 ///
-/// Omits procedural textures, block models, standalone item models, blockstates, and
-/// localization so mounting it alongside `marrow import-assets laserio` never shadows
-/// real upstream artwork. Mount this `.clot` in an earlier slot than a `26.1` upstream
-/// asset `.clot` on vanilla `26.1.2` so card `items/*.json` stay free of unregistered
-/// NeoForge `range_dispatch` properties and custom tint codecs.
+/// Delegates directly to `build_laserio_clot` so clean-checkout source builds include
+/// `MCNT` + `MSHP` content definitions, `MRCP` v2 recipes, all 20 vanilla-safe client
+/// item definitions (`assets/laserio/items/*.json`), blockstates, block and item models,
+/// procedural PNG textures, `en_us.json`, loot tables, tags, and `26.4.1` recipe JSONs.
+/// Both `marrow pack` (on-disk files first) and `marrow fuse` (on-disk, `--merge-clot`,
+/// `--assets-dir`, and `--assets-from` before auto-exported `.clot` files) give explicit
+/// and upstream artwork precedence over these procedural fallbacks, while deferring bare
+/// synthesized `items/*.json` entries from `--assets-from` so LaserIO's vanilla-safe
+/// client item definitions remain active.
 pub fn build_laserio_mcnt_clot() -> Vec<u8> {
-    let clot: pack.ClotBuilder = pack.ClotBuilder.new()
-    let _: u32 = clot.add_mod(LASERIO_NS, "0.1.0", 2u8, LASERIO_CAPS_MASK, LASERIO_HOOKS_MASK)
-    let topo: [u16; 1] = [0u16]
-    clot.set_topo_order(topo)
-
-    ld_add_block_item_models(mut clot)
-    ld_add_client_item_defs(mut clot)
-
-    let mcnt: Vec<u8> = build_content_defs()
-    let recipe_blob: Vec<u8> = build_laserio_recipe_mrcp_tagged()
-    clot.set_section_bytes(pack.SECT_CONTENT_DEFS, LASERIO_BLOCK_COUNT + LASERIO_ITEM_COUNT, mcnt.view_of())
-    clot.set_section_bytes(pack.SECT_RECIPE_GRAPH, LASERIO_RECIPE_TOTAL, recipe_blob.view_of())
-    clot.finish()
+    build_laserio_clot()
 }
 
 /// Evaluates the Section 1.3 clean-room asset allow/deny gate on a relative upstream path.
