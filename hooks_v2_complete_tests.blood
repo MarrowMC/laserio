@@ -660,12 +660,12 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
         on_world_save()
         assert !live_state_snapshot().dirty
     }
-    // Call on_world_load while old state still holds tracked PortBus endpoint + GPU meshes -> verifies cleanup.
+    // Call on_world_load while old state still holds tracked PortBus endpoint + GPU meshes -> verifies cleanup and immediate re-sync.
     let old_mesh_len: u64 = lct_mesh_len(sim)
     marrow.sim_set_active_mod_slot(sim, LCT_SLOT_LASERIO)
     provide { marrow.SimHost(sim) } {
         on_world_load()
-        assert live_state_tracked_port_count() == 0u64
+        assert live_state_tracked_port_count() >= 1u64
         let rs_after_load: u8 = live_state_redstone_get(0i32, 0i32, 64i32, 0i32)
         assert rs_after_load == 15u8
     }
@@ -674,7 +674,8 @@ test "a two dimension network placed, configured, ticked, saved, reloaded and br
         on_world_render_instanced()
     }
     assert lct_mesh_prefix_nonzero(sim, old_mesh_len) == 0u64
-    assert marrow.sim_port_get(sim, k_node_push).is_none()
+    let .Some(np_reloaded) = marrow.sim_port_get(sim, k_node_push) else { assert false; return }
+    assert np_reloaded.amount == 0i64 && np_reloaded.owner_mod_slot == LCT_SLOT_LASERIO
 
     // Full reset_live_state -> on_world_load (simulating server restart).
     provide { marrow.SimHost(sim) } {
