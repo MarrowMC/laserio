@@ -493,7 +493,7 @@ test "build_laserio_mcnt_clot delegates to full standalone clot with models, tex
     assert content.clot_localization(raw).len() > 0u64
     assert text.locale_count(content.clot_localization(raw)) == LASERIO_LOCALE_KEY_COUNT
 
-    // All 30 exported recipe JSONs use Minecraft 26.4.1 bare-string ingredients (no legacy {"item":...} or {"tag":...}).
+    // All 30 recipe JSONs use Minecraft 26.4.1 bare-string ingredients (no legacy {"item":...} or {"tag":...}).
     let rid: u32 = 1u32
     while rid <= LASERIO_RECIPE_TOTAL {
         let rj: str = build_laserio_recipe_json(rid)
@@ -502,6 +502,15 @@ test "build_laserio_mcnt_clot delegates to full standalone clot with models, tex
         rid += 1u32
     }
     assert build_laserio_recipe_json(RECIPE_CARD_CHEMICAL).contains("#laserio:chemical_card_circuit")
+
+    // The 5 card clear recipes are never exported: vanilla crafting would destroy the card's contents.
+    assert pack.lookup_asset(raw, "data/laserio/recipe/card_item_nbtclear.json") is .None
+    assert pack.lookup_asset(raw, "data/laserio/recipe/card_fluid_nbtclear.json") is .None
+    assert pack.lookup_asset(raw, "data/laserio/recipe/card_energy_nbtclear.json") is .None
+    assert pack.lookup_asset(raw, "data/laserio/recipe/card_redstone_nbtclear.json") is .None
+    assert pack.lookup_asset(raw, "data/laserio/recipe/card_chemical_nbtclear.json") is .None
+    assert pack.lookup_asset(raw, "data/laserio/recipe/card_item.json") is .Some(_)
+    assert pack.lookup_asset(raw, "data/laserio/recipe/filter_basic_nbtclear.json") is .Some(_)
 
     // Embeds the tag-expanded MRCP v2 recipe graph.
     let mrcp_tagged: Vec<u8> = build_laserio_recipe_mrcp_tagged()
