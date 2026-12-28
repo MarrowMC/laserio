@@ -386,6 +386,14 @@ pub struct LioCardSdkView {
     pub holder_auto_pull: bool,
     /// Whether each docked holder slot holds a card (`0..15`).
     pub holder_is_card: [bool; 15],
+    /// Configured base `CardFluid` transfer limit in mB (0 overclockers).
+    pub base_fluid_mb: i64 = DEFAULT_BASE_MB_FLUID,
+    /// Configured per-overclocker `CardFluid` transfer multiplier in mB.
+    pub mult_fluid_mb: i64 = DEFAULT_MULT_MB_FLUID,
+    /// Configured base `CardChemical` transfer limit in mB (0 overclockers).
+    pub base_chem_mb: i64 = DEFAULT_BASE_MB_CHEMICAL,
+    /// Configured per-overclocker `CardChemical` transfer multiplier in mB.
+    pub mult_chem_mb: i64 = DEFAULT_MULT_MB_CHEMICAL,
 }
 
 /// View snapshot passed to `draw_filter_screen_sdk`.
@@ -476,25 +484,32 @@ pub fn lio_sdk_theme_from_ui() -> kit_vanilla.VanillaTheme needs { marrow.Ui } {
     }
 }
 
-/// Returns the inclusive `(min, max)` display transfer amount for `card_kind` and `overclockers`
-/// (`0..=4`): items (`1..8/16/32/48/64`), fluid (`1..5k/10k/20k/30k/40k` mB), chemical
-/// (`1..15k/60k/120k/180k/240k` mB), energy (`100..max(max_fe_tick, 100)` FE), redstone (`0..0`).
-pub fn lio_card_amount_bounds(card_kind: u8, overclockers: u8, max_fe_tick: i64) -> (i64, i64) {
+/// Returns the inclusive `(min, max)` display transfer amount for `card_kind`, `overclockers`,
+/// and runtime `cfg`.
+@budget(max_heap_allocs: 0)
+pub fn lio_card_amount_bounds_cfg(card_kind: u8, overclockers: u8, cfg: LaserRuntimeConfig) -> (i64, i64) {
     let oc: i64 = clamp_card_oc(overclockers).to_i64()
     if card_kind == CARD_ITEM {
         let hi: i64 = if oc == 0i64 { 8i64 } else { oc * 16i64 }
         (1i64, hi)
     } else if card_kind == CARD_FLUID {
-        (1i64, card_fluid_max_mb(overclockers))
+        (1i64, card_fluid_max_mb_cfg(overclockers, cfg))
     } else if card_kind == CARD_CHEMICAL {
-        let hi: i64 = if oc == 0i64 { 15_000i64 } else { oc * 60_000i64 }
-        (1i64, hi)
+        (1i64, card_chemical_max_mb_cfg(overclockers, cfg))
     } else if card_kind == CARD_ENERGY {
-        let hi: i64 = if max_fe_tick < LIO_CARD_ENERGY_MIN_FE { LIO_CARD_ENERGY_MIN_FE } else { max_fe_tick }
+        let hi: i64 = if cfg.max_fe_tick < LIO_CARD_ENERGY_MIN_FE { LIO_CARD_ENERGY_MIN_FE } else { cfg.max_fe_tick }
         (LIO_CARD_ENERGY_MIN_FE, hi)
     } else {
         (0i64, 0i64)
     }
+}
+
+/// Returns the inclusive `(min, max)` display transfer amount for `card_kind` and `overclockers`
+/// (`0..=4`): items (`1..8/16/32/48/64`), fluid (`1..5k/10k/20k/30k/40k` mB), chemical
+/// (`1..15k/60k/120k/180k/240k` mB), energy (`100..max(max_fe_tick, 100)` FE), redstone (`0..0`).
+@budget(max_heap_allocs: 0)
+pub fn lio_card_amount_bounds(card_kind: u8, overclockers: u8, max_fe_tick: i64) -> (i64, i64) {
+    lio_card_amount_bounds_cfg(card_kind, overclockers, LaserRuntimeConfig.with_max_fe(max_fe_tick))
 }
 
 /// Returns the upstream `1.9.11` transfer-amount stepper increment for `card_kind` and `mods`:
@@ -527,6 +542,22 @@ pub fn lio_card_amount_step(card_kind: u8, mods: StepperMods) -> i64 {
     }
 }
 
+/// Applies one signed `dir` (`-1`, `0`, `+1`) step to `cur` for `card_kind`, clamping to `cfg` bounds.
+pub fn lio_apply_card_amount_step_cfg(
+    cur: i64,
+    dir: i64,
+    card_kind: u8,
+    overclockers: u8,
+    cfg: LaserRuntimeConfig,
+    mods: StepperMods,
+) -> i64 {
+    let (lo, hi): (i64, i64) = lio_card_amount_bounds_cfg(card_kind, overclockers, cfg)
+    let step: i64 = lio_card_amount_step(card_kind, mods)
+    let delta: i64 = if dir > 0i64 { step } else if dir < 0i64 { 0i64 - step } else { 0i64 }
+    let next: i64 = resource.sat_add_i64(cur, delta)
+    if next < lo { lo } else if next > hi { hi } else { next }
+}
+
 /// Applies one signed `dir` (`-1`, `0`, `+1`) step to `cur` for `card_kind`, clamping to upstream bounds.
 pub fn lio_apply_card_amount_step(
     cur: i64,
@@ -536,11 +567,7 @@ pub fn lio_apply_card_amount_step(
     max_fe_tick: i64,
     mods: StepperMods,
 ) -> i64 {
-    let (lo, hi): (i64, i64) = lio_card_amount_bounds(card_kind, overclockers, max_fe_tick)
-    let step: i64 = lio_card_amount_step(card_kind, mods)
-    let delta: i64 = if dir > 0i64 { step } else if dir < 0i64 { 0i64 - step } else { 0i64 }
-    let next: i64 = resource.sat_add_i64(cur, delta)
-    if next < lo { lo } else if next > hi { hi } else { next }
+    lio_apply_card_amount_step_cfg(cur, dir, card_kind, overclockers, LaserRuntimeConfig.with_max_fe(max_fe_tick), mods)
 }
 
 /// Returns the upstream `1.9.11` `FilterCount` cap (`4096` items or `4,096,000` mB).
@@ -1868,7 +1895,14 @@ pub fn draw_card_screen_sdk(
             }
             let amd: i64 = lgs_step_button(th, "laserio.card.amount", amt_lbl, disp_amt.to_f32(), true, marrow.rect(px + 7.0f32, py + 53.0f32, 74.0f32, 15.0f32), 0u32, inp)
             if action.kind == .None && amd != 0i64 {
-                let na: i64 = lio_apply_card_amount_step(disp_amt, amd, c.kind, c.overclockers, view.max_fe_tick, StepperMods { shift: shift, ctrl: ctrl, is_mb: c.kind == CARD_FLUID || c.kind == CARD_CHEMICAL })
+                let vcfg: LaserRuntimeConfig = LaserRuntimeConfig {
+                    base_milli_buckets_fluid: view.base_fluid_mb,
+                    multiplier_milli_buckets_fluid: view.mult_fluid_mb,
+                    max_fe_tick: view.max_fe_tick,
+                    base_milli_buckets_chemical: view.base_chem_mb,
+                    multiplier_milli_buckets_chemical: view.mult_chem_mb,
+                }
+                let na: i64 = lio_apply_card_amount_step_cfg(disp_amt, amd, c.kind, c.overclockers, vcfg, StepperMods { shift: shift, ctrl: ctrl, is_mb: c.kind == CARD_FLUID || c.kind == CARD_CHEMICAL })
                 action = lgs_act(.CardChanged, LIO_CARD_FIELD_AMOUNT, 0u8, na, inp.mods_mask)
             }
         }

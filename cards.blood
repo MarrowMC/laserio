@@ -230,10 +230,50 @@ pub fn card_min_tick_speed(kind: u8, oc: u8) -> u16 {
     if sub >= 19u16 { MIN_TICK_SPEED } else { 20u16 - sub }
 }
 
-/// Returns the maximum fluid transfer rate in millibuckets for `oc` (`5000, 10000, 20000, 30000, 40000`).
-pub fn card_fluid_max_mb(oc: u8) -> i64 {
+/// Returns the maximum fluid transfer rate in millibuckets for `oc` under `cfg`
+/// (`max(oc * multiplier_milli_buckets_fluid, base_milli_buckets_fluid)`).
+@budget(max_heap_allocs: 0)
+pub fn card_fluid_max_mb_cfg(oc: u8, cfg: LaserRuntimeConfig) -> i64 {
     let c: i64 = clamp_card_oc(oc).to_i64()
-    if c == 0i64 { 5_000i64 } else { c * 10_000i64 }
+    let base: i64 = if cfg.base_milli_buckets_fluid < 1i64 { 1i64 } else { cfg.base_milli_buckets_fluid }
+    let mult: i64 = if cfg.multiplier_milli_buckets_fluid < 1i64 { 1i64 } else { cfg.multiplier_milli_buckets_fluid }
+    let scaled: i64 = c * mult
+    if scaled < base { base } else { scaled }
+}
+
+/// Returns the maximum chemical transfer rate in millibuckets for `oc` under `cfg`
+/// (`max(oc * multiplier_milli_buckets_chemical, base_milli_buckets_chemical)`).
+@budget(max_heap_allocs: 0)
+pub fn card_chemical_max_mb_cfg(oc: u8, cfg: LaserRuntimeConfig) -> i64 {
+    let c: i64 = clamp_card_oc(oc).to_i64()
+    let base: i64 = if cfg.base_milli_buckets_chemical < 1i64 { 1i64 } else { cfg.base_milli_buckets_chemical }
+    let mult: i64 = if cfg.multiplier_milli_buckets_chemical < 1i64 { 1i64 } else { cfg.multiplier_milli_buckets_chemical }
+    let scaled: i64 = c * mult
+    if scaled < base { base } else { scaled }
+}
+
+/// Returns the maximum fluid transfer rate in millibuckets for `oc` using default config
+/// (`5000, 10000, 20000, 30000, 40000`).
+@budget(max_heap_allocs: 0)
+pub fn card_fluid_max_mb(oc: u8) -> i64 {
+    card_fluid_max_mb_cfg(oc, LaserRuntimeConfig.defaults())
+}
+
+/// Returns the maximum per-operation transfer amount in canonical units for `kind`, `oc`, and `cfg`.
+@budget(max_heap_allocs: 0)
+pub fn card_max_extract_cfg(kind: u8, oc: u8, cfg: LaserRuntimeConfig) -> i64 {
+    let c: i64 = clamp_card_oc(oc).to_i64()
+    if kind == CARD_ITEM {
+        if c == 0i64 { 8i64 } else { c * 16i64 }
+    } else if kind == CARD_FLUID {
+        card_fluid_max_mb_cfg(oc, cfg) * FLUID_UNITS_PER_MB
+    } else if kind == CARD_CHEMICAL {
+        card_chemical_max_mb_cfg(oc, cfg)
+    } else if kind == CARD_ENERGY {
+        if cfg.max_fe_tick < 1i64 { 1i64 } else { cfg.max_fe_tick }
+    } else {
+        0i64
+    }
 }
 
 /// Returns the maximum per-operation transfer amount in canonical units for `kind` and `oc`.
@@ -243,19 +283,9 @@ pub fn card_fluid_max_mb(oc: u8) -> i64 {
 /// - `CardChemical`: `max(oc * 60000, 15000)` (`15000, 60000, 120000, 180000, 240000` mB)
 /// - `CardEnergy`: `max(max_fe_tick, 1)` (tierless)
 /// - `CardRedstone` / `CardEmpty`: `0`
+@budget(max_heap_allocs: 0)
 pub fn card_max_extract(kind: u8, oc: u8, max_fe_tick: i64) -> i64 {
-    let c: i64 = clamp_card_oc(oc).to_i64()
-    if kind == CARD_ITEM {
-        if c == 0i64 { 8i64 } else { c * 16i64 }
-    } else if kind == CARD_FLUID {
-        card_fluid_max_mb(oc) * FLUID_UNITS_PER_MB
-    } else if kind == CARD_CHEMICAL {
-        if c == 0i64 { 15_000i64 } else { c * 60_000i64 }
-    } else if kind == CARD_ENERGY {
-        if max_fe_tick < 1i64 { 1i64 } else { max_fe_tick }
-    } else {
-        0i64
-    }
+    card_max_extract_cfg(kind, oc, LaserRuntimeConfig.with_max_fe(max_fe_tick))
 }
 
 /// Returns an empty `CardConfig` (`kind == CARD_EMPTY`).
@@ -416,8 +446,13 @@ pub fn card_set_sensor_unfiltered_any(mut c: CardConfig, on: bool) {
     card_set_flag(mut c, CARD_FLAG_SENSOR_UNFILTERED_ANY, on)
 }
 
-/// Clamps every field of `c` into its legal domain and updates min/max curves for `overclockers`.
+/// Clamps every field of `c` into its legal domain using default fluid/chemical limits and `max_fe_tick`.
 pub fn CardConfig.sanitize(mut c: CardConfig, max_fe_tick: i64) {
+    CardConfig.sanitize_cfg(mut c, LaserRuntimeConfig.with_max_fe(max_fe_tick))
+}
+
+/// Clamps every field of `c` into its legal domain and updates min/max curves for `overclockers` under `cfg`.
+pub fn CardConfig.sanitize_cfg(mut c: CardConfig, cfg: LaserRuntimeConfig) {
     if c.kind == CARD_EMPTY || c.kind > CARD_KIND_COUNT {
         c = CardConfig.empty()
         return
@@ -484,7 +519,7 @@ pub fn CardConfig.sanitize(mut c: CardConfig, max_fe_tick: i64) {
     } else if c.enabled > 1u8 {
         c.enabled = 1u8
     }
-    let max_ext: i64 = card_max_extract(c.kind, c.overclockers, max_fe_tick)
+    let max_ext: i64 = card_max_extract_cfg(c.kind, c.overclockers, cfg)
     if c.kind == CARD_REDSTONE {
         c.extract_amt = 0i64
     } else if c.extract_amt < 1i64 {
@@ -499,6 +534,12 @@ pub fn CardConfig.sanitize(mut c: CardConfig, max_fe_tick: i64) {
 pub fn CardConfig.set_overclockers(mut c: CardConfig, oc: u8, max_fe_tick: i64) {
     c.overclockers = oc
     CardConfig.sanitize(mut c, max_fe_tick)
+}
+
+/// Updates `c.overclockers` (clamped to `0..=4`, ignored on Energy/Redstone) and re-clamps limits under `cfg`.
+pub fn CardConfig.set_overclockers_cfg(mut c: CardConfig, oc: u8, cfg: LaserRuntimeConfig) {
+    c.overclockers = oc
+    CardConfig.sanitize_cfg(mut c, cfg)
 }
 
 /// Sets a `CardFluid`'s `extract_amt` in millibuckets (converting via `81` units/mB and clamping).

@@ -429,13 +429,23 @@ pub fn sync_card_session_to_config(
     mut card: CardConfig,
     max_fe_tick: i64,
 ) -> u8 {
+    sync_card_session_to_config_cfg(s, mut card, LaserRuntimeConfig.with_max_fe(max_fe_tick))
+}
+
+/// Synchronizes a `CardScreen` session's filter and card-overclocker slots back into `card`
+/// using the active `LaserRuntimeConfig`. Returns the inserted `FILTER_*` kind.
+pub fn sync_card_session_to_config_cfg(
+    s: storage.ContainerSession,
+    mut card: CardConfig,
+    cfg: LaserRuntimeConfig,
+) -> u8 {
     let oc_st: storage.SlotStack = s.get_slot(CARD_SLOT_OVERCLOCKER)
     let oc: u8 = if storage.SlotStack.is_empty(oc_st) || oc_st.item_hash != mod_item_hash(ITEM_OVERCLOCKER_CARD) {
         0u8
     } else {
         clamp_card_oc(oc_st.count.to_u8())
     }
-    CardConfig.set_overclockers(mut card, oc, max_fe_tick)
+    CardConfig.set_overclockers_cfg(mut card, oc, cfg)
     let f_st: storage.SlotStack = s.get_slot(CARD_SLOT_FILTER)
     if storage.SlotStack.is_empty(f_st) {
         card.filter_id = FILTER_NONE_ID
@@ -3212,7 +3222,7 @@ pub fn cloner_paste_single_from_holder(
     next.rr_cursor = target.rr_cursor
     next.sleep_rem = 0u16
     next.backoff_shift = 0u8
-    CardConfig.sanitize(mut next, w.max_fe_tick)
+    CardConfig.sanitize_cfg(mut next, LaserWorld.effective_config(w))
     let _: bool = LaserWorld.set_card(mut w, node, face, slot, next)
 
     ClonerOpResult {
@@ -3474,7 +3484,7 @@ priv fn lc_apply_multi_face_paste(
                 }
                 next.sleep_rem = 0u16
                 next.backoff_shift = 0u8
-                CardConfig.sanitize(mut next, w.max_fe_tick)
+                CardConfig.sanitize_cfg(mut next, LaserWorld.effective_config(w))
                 let _: bool = LaserWorld.set_card(mut w, node, f, si, next)
                 pasted += 1u32
             }

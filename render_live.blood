@@ -50,6 +50,138 @@ pub const LIO_PARTICLE_BLEND_ALPHA: u8 = marrow.PARTICLE_BLEND_ALPHA.to_u8()
 /// `Gpu.particles_draw` blend mode selector for additive glowing particles (`2` since Marrow v0.3.10).
 pub const LIO_PARTICLE_BLEND_ADDITIVE: u8 = marrow.PARTICLE_BLEND_ADDITIVE.to_u8()
 
+/// Number of lazily uploaded `16x16` RGBA8 flow-particle sprite slots (`item`, `fluid`, `chemical`, `energy`).
+pub const LIO_FLOW_TEX_COUNT: u64 = 4u64
+/// Flow-particle sprite slot for `CARD_ITEM` (beveled pixel-art parcel).
+pub const LIO_FLOW_TEX_ITEM: u64 = 0u64
+/// Flow-particle sprite slot for `CARD_FLUID` (pixel-art fluid droplet).
+pub const LIO_FLOW_TEX_FLUID: u64 = 1u64
+/// Flow-particle sprite slot for `CARD_CHEMICAL` (pixel-art chemical bubble).
+pub const LIO_FLOW_TEX_CHEMICAL: u64 = 2u64
+/// Flow-particle sprite slot for `CARD_ENERGY` / `CARD_REDSTONE` (pixel-art diamond spark).
+pub const LIO_FLOW_TEX_ENERGY: u64 = 3u64
+/// Width and height in pixels of each procedural flow-particle sprite (`16`).
+pub const LIO_FLOW_TEX_SIZE: u32 = 16u32
+/// Exact RGBA8 byte length of one `16x16` flow-particle sprite (`1024`).
+pub const LIO_FLOW_TEX_BYTES: u64 = 1024u64
+
+/// Maps a `CARD_*` kind to its `LIO_FLOW_TEX_*` sprite slot (`0..=3`).
+@budget(max_heap_allocs: 0)
+pub fn lio_flow_tex_slot_for_card(card_kind: u8) -> u64 {
+    if card_kind == CARD_ITEM {
+        LIO_FLOW_TEX_ITEM
+    } else if card_kind == CARD_FLUID {
+        LIO_FLOW_TEX_FLUID
+    } else if card_kind == CARD_CHEMICAL {
+        LIO_FLOW_TEX_CHEMICAL
+    } else {
+        LIO_FLOW_TEX_ENERGY
+    }
+}
+
+/// Returns the `Gpu.particles_draw_textured` blend mode for `slot` (`alpha` for item/fluid/chemical,
+/// `additive` for energy/redstone).
+@budget(max_heap_allocs: 0)
+pub fn lio_flow_particle_blend(slot: u64) -> u8 {
+    if slot == LIO_FLOW_TEX_ENERGY {
+        LIO_PARTICLE_BLEND_ADDITIVE
+    } else {
+        LIO_PARTICLE_BLEND_ALPHA
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn lrl_put_flow_px(mut out: [u8; 1024], x: i32, y: i32, lum: u8, alpha: u8) {
+    if x < 0i32 || x >= 16i32 || y < 0i32 || y >= 16i32 {
+        return
+    }
+    let off: u64 = (y.to_u64() * 16u64 + x.to_u64()) * 4u64
+    out[off] = lum
+    out[off + 1u64] = lum
+    out[off + 2u64] = lum
+    out[off + 3u64] = alpha
+}
+
+/// Fills `out` with a crisp `16x16` grayscale-lit RGBA8 pixel-art sprite for `slot`
+/// (`LIO_FLOW_TEX_ITEM..=LIO_FLOW_TEX_ENERGY`) suitable for `TEX_FLAG_NEAREST` upload
+/// and per-instance `rgba` tinting via `Gpu.particles_draw_textured`.
+@budget(max_heap_allocs: 0)
+pub fn lio_fill_flow_sprite_rgba8(slot: u64, mut out: [u8; 1024]) {
+    let i: u64 = 0u64
+    while i < LIO_FLOW_TEX_BYTES {
+        out[i] = 0u8
+        i += 1u64
+    }
+    let y: i32 = 0i32
+    while y < 16i32 {
+        let x: i32 = 0i32
+        while x < 16i32 {
+            if slot == LIO_FLOW_TEX_ITEM {
+                // Crisp beveled 12x12 pixel-art parcel with 1px dark rim and bright top-left edge.
+                if x >= 2i32 && x <= 13i32 && y >= 2i32 && y <= 13i32 {
+                    if x == 2i32 || x == 13i32 || y == 2i32 || y == 13i32 {
+                        lrl_put_flow_px(mut out, x, y, 72u8, 255u8)
+                    } else if x == 3i32 || y == 3i32 {
+                        lrl_put_flow_px(mut out, x, y, 255u8, 255u8)
+                    } else if x == 12i32 || y == 12i32 {
+                        lrl_put_flow_px(mut out, x, y, 150u8, 255u8)
+                    } else if x == 7i32 || x == 8i32 || y == 7i32 || y == 8i32 {
+                        lrl_put_flow_px(mut out, x, y, 240u8, 255u8)
+                    } else {
+                        lrl_put_flow_px(mut out, x, y, 205u8, 255u8)
+                    }
+                }
+            } else if slot == LIO_FLOW_TEX_FLUID {
+                // Pixel-art teardrop (narrow tip at y=2, rounded bulb centered at (7.5, 9.5)).
+                let dx2: i32 = x * 2i32 - 15i32
+                let adx2: i32 = if dx2 < 0i32 { 0i32 - dx2 } else { dx2 }
+                let dy2: i32 = y * 2i32 - 19i32
+                let in_bulb: bool = dx2 * dx2 + dy2 * dy2 <= 81i32
+                let in_tip: bool = y >= 2i32 && y <= 9i32 && adx2 <= (y - 1i32) * 2i32
+                if in_bulb || in_tip {
+                    let edge_bulb: bool = dx2 * dx2 + dy2 * dy2 > 49i32 && y >= 8i32
+                    let edge_tip: bool = y < 8i32 && adx2 >= (y - 2i32) * 2i32
+                    if (x == 5i32 || x == 6i32) && (y == 7i32 || y == 8i32) {
+                        lrl_put_flow_px(mut out, x, y, 255u8, 255u8)
+                    } else if edge_bulb || edge_tip {
+                        lrl_put_flow_px(mut out, x, y, 145u8, 235u8)
+                    } else {
+                        lrl_put_flow_px(mut out, x, y, 225u8, 235u8)
+                    }
+                }
+            } else if slot == LIO_FLOW_TEX_CHEMICAL {
+                // Translucent pixel-art chemical bubble with bright rim and specular pixel.
+                let dx2: i32 = x * 2i32 - 15i32
+                let dy2: i32 = y * 2i32 - 15i32
+                let d2: i32 = dx2 * dx2 + dy2 * dy2
+                if d2 <= 121i32 {
+                    if d2 >= 81i32 {
+                        lrl_put_flow_px(mut out, x, y, 255u8, 240u8)
+                    } else if (x == 5i32 || x == 6i32) && (y == 4i32 || y == 5i32) {
+                        lrl_put_flow_px(mut out, x, y, 255u8, 255u8)
+                    } else {
+                        lrl_put_flow_px(mut out, x, y, 195u8, 155u8)
+                    }
+                }
+            } else {
+                // Crisp 4-point diamond energy spark for additive blending.
+                let dx: i32 = if x < 8i32 { 7i32 - x } else { x - 8i32 }
+                let dy: i32 = if y < 8i32 { 7i32 - y } else { y - 8i32 }
+                let man: i32 = dx + dy
+                if man <= 2i32 {
+                    lrl_put_flow_px(mut out, x, y, 255u8, 255u8)
+                } else if man <= 5i32 && (dx <= 2i32 || dy <= 2i32) {
+                    lrl_put_flow_px(mut out, x, y, 220u8, 220u8)
+                } else if (dx == 0i32 || dy == 0i32) && man <= 6i32 {
+                    lrl_put_flow_px(mut out, x, y, 180u8, 180u8)
+                }
+            }
+            x += 1i32
+        }
+        y += 1i32
+    }
+}
+
 /// Duration in seconds that animated transfer pulse beams/particles remain active after a transfer.
 pub const LIO_TRANSFER_PULSE_WINDOW_SEC: f32 = 0.45f32
 
@@ -138,6 +270,10 @@ pub struct LioRenderCache {
     priv line_count: u16,
     priv particle_buf: Vec<u8>,
     priv particle_count: u16,
+    priv flow_particle_buf: Vec<u8>,
+    priv flow_particle_counts: [u16; 4],
+    priv flow_tex_ids: [u32; 4],
+    priv flow_tex_tried_mask: u8,
     priv wire_builder: marrow.WireframeBuilder,
     priv last_total_units_moved: i64,
     priv last_transfer_time_sec: f32,
@@ -182,7 +318,7 @@ pub struct LioRenderStats {
     pub beam_segments_submitted: u32,
     /// Animated additive transfer pulse sub-beam segments emitted along active links.
     pub pulse_beams_drawn: u32,
-    /// Total packed 32-byte particle records accepted by `Gpu.particles_draw`.
+    /// Total packed 32-byte particle records accepted by `Gpu.particles_draw` and `Gpu.particles_draw_textured`.
     pub particles_submitted: u32,
     /// Cross-dimension `laser_connector_advanced` shimmer rings emitted.
     pub shimmer_rings_drawn: u32,
@@ -268,6 +404,10 @@ pub fn LioRenderCache.new() -> LioRenderCache {
         line_count: 0u16,
         particle_buf: Vec.filled<u8>(LRL_PARTICLE_CHUNK_CAP * marrow.PARTICLE_INSTANCE_BYTES, 0u8),
         particle_count: 0u16,
+        flow_particle_buf: Vec.filled<u8>(LIO_FLOW_TEX_COUNT * LRL_PARTICLE_CHUNK_CAP * marrow.PARTICLE_INSTANCE_BYTES, 0u8),
+        flow_particle_counts: [0u16; 4],
+        flow_tex_ids: [0u32; 4],
+        flow_tex_tried_mask: 0u8,
         wire_builder: marrow.WireframeBuilder.with_capacity(LRL_WIRE_CAP),
         last_total_units_moved: 0i64,
         last_transfer_time_sec: 0.0f32,
@@ -318,6 +458,8 @@ pub fn LioRenderCache.invalidate(mut cache: LioRenderCache) {
     cache.atlas_mod_rejected_len = 0u64
     cache.atlas_shared_rejected_len = 0u64
     cache.atlas_page0_asset = ""
+    cache.flow_tex_ids = [0u32; 4]
+    cache.flow_tex_tried_mask = 0u8
     lrl_reset_frame_cursors(mut cache)
 }
 
@@ -347,7 +489,22 @@ pub fn LioRenderCache.release_gpu_handles(mut cache: LioRenderCache) needs { mar
         let _: bool = marrow.Gpu.tex_destroy(cache.atlas_tex_id)
         cache.atlas_tex_id = 0u32
     }
+    let fi: u64 = 0u64
+    while fi < LIO_FLOW_TEX_COUNT {
+        let ftid: u32 = cache.flow_tex_ids[fi]
+        if ftid != 0u32 {
+            let _: bool = marrow.Gpu.tex_destroy(ftid)
+            cache.flow_tex_ids[fi] = 0u32
+        }
+        fi += 1u64
+    }
     LioRenderCache.invalidate(mut cache)
+}
+
+/// Returns the cached `Gpu` texture ID for flow-particle sprite `slot` (`0..=3`), or `0` if unset/out of range.
+@budget(max_heap_allocs: 0)
+pub fn LioRenderCache.flow_tex_id(cache: LioRenderCache, slot: u64) -> u32 {
+    if slot < LIO_FLOW_TEX_COUNT { cache.flow_tex_ids[slot] } else { 0u32 }
 }
 
 /// Returns the cached `Gpu` mesh ID stored in `slot` (`0..28`), or `0` if unset or out of range.
@@ -420,6 +577,7 @@ priv fn lrl_reset_frame_cursors(mut cache: LioRenderCache) {
     cache.beam_core_count = 0u16
     cache.line_count = 0u16
     cache.particle_count = 0u16
+    cache.flow_particle_counts = [0u16; 4]
 }
 
 // ---------------------------------------------------------------------------
@@ -942,6 +1100,101 @@ priv fn lrl_push_line(mut cache: LioRenderCache, seg: marrow.BeamSegment, mut st
     let idx: u64 = cache.line_count.to_u64()
     cache.line_buf[idx] = seg
     cache.line_count = (idx + 1u64).to_u16()
+}
+
+priv fn lrl_ensure_flow_tex(mut cache: LioRenderCache, slot: u64) -> u32 needs { marrow.Gpu } {
+    if slot >= LIO_FLOW_TEX_COUNT {
+        return 0u32
+    }
+    let existing: u32 = cache.flow_tex_ids[slot]
+    if existing != 0u32 {
+        return existing
+    }
+    let bit: u8 = 1u8 << slot.to_u8()
+    if (cache.flow_tex_tried_mask & bit) != 0u8 {
+        return 0u32
+    }
+    cache.flow_tex_tried_mask = cache.flow_tex_tried_mask | bit
+    let rgba: [u8; 1024] = [0u8; 1024]
+    lio_fill_flow_sprite_rgba8(slot, mut rgba)
+    let tid: u32 = marrow.Gpu.texture_upload_rgba8(
+        LIO_FLOW_TEX_SIZE,
+        LIO_FLOW_TEX_SIZE,
+        rgba,
+        marrow.TEX_FLAG_NEAREST,
+    )
+    cache.flow_tex_ids[slot] = tid
+    tid
+}
+
+priv fn lrl_flush_flow_particles_slot(
+    mut cache: LioRenderCache,
+    slot: u64,
+    mut stats: LioRenderStats,
+) needs { marrow.Gpu } {
+    if slot >= LIO_FLOW_TEX_COUNT {
+        return
+    }
+    let cnt: u64 = cache.flow_particle_counts[slot].to_u64()
+    if cnt == 0u64 {
+        return
+    }
+    let tex_id: u32 = lrl_ensure_flow_tex(mut cache, slot)
+    let blend: u8 = lio_flow_particle_blend(slot)
+    let base: u64 = slot * LRL_PARTICLE_CHUNK_CAP * marrow.PARTICLE_INSTANCE_BYTES
+    let end: u64 = base + cnt * marrow.PARTICLE_INSTANCE_BYTES
+    if marrow.Gpu.particles_draw_textured(blend, tex_id, cache.flow_particle_buf[base..end]) {
+        stats.particles_submitted += cnt.to_u32()
+    }
+    cache.flow_particle_counts[slot] = 0u16
+}
+
+priv fn lrl_flush_all_flow_particles(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
+    let s: u64 = 0u64
+    while s < LIO_FLOW_TEX_COUNT {
+        if cache.flow_particle_counts[s] > 0u16 {
+            lrl_flush_flow_particles_slot(mut cache, s, mut stats)
+        }
+        s += 1u64
+    }
+}
+
+priv fn lrl_push_flow_particle(
+    mut cache: LioRenderCache,
+    card_kind: u8,
+    rx: f32,
+    ry: f32,
+    rz: f32,
+    size: f32,
+    rot: f32,
+    rgba: u32,
+    emissive: u8,
+    mut stats: LioRenderStats,
+) needs { marrow.Gpu } {
+    if !std.f32.is_finite(rx) || !std.f32.is_finite(ry) || !std.f32.is_finite(rz)
+        || !std.f32.is_finite(size) || !std.f32.is_finite(rot)
+    {
+        return
+    }
+    let slot: u64 = lio_flow_tex_slot_for_card(card_kind)
+    if cache.flow_particle_counts[slot].to_u64() >= LRL_PARTICLE_CHUNK_CAP {
+        lrl_flush_flow_particles_slot(mut cache, slot, mut stats)
+    }
+    let idx: u64 = cache.flow_particle_counts[slot].to_u64()
+    let off: u64 = (slot * LRL_PARTICLE_CHUNK_CAP + idx) * marrow.PARTICLE_INSTANCE_BYTES
+    wire.put_f32_le(mut cache.flow_particle_buf.view_of_mut(), off + 0u64, rx)
+    wire.put_f32_le(mut cache.flow_particle_buf.view_of_mut(), off + 4u64, ry)
+    wire.put_f32_le(mut cache.flow_particle_buf.view_of_mut(), off + 8u64, rz)
+    wire.put_f32_le(mut cache.flow_particle_buf.view_of_mut(), off + 12u64, size)
+    wire.put_f32_le(mut cache.flow_particle_buf.view_of_mut(), off + 16u64, rot)
+    wire.put_u16_le(mut cache.flow_particle_buf.view_of_mut(), off + 20u64, 0u16)
+    wire.put_u16_le(mut cache.flow_particle_buf.view_of_mut(), off + 22u64, 0u16)
+    wire.put_u32_le(mut cache.flow_particle_buf.view_of_mut(), off + 24u64, marrow.pack_rgba_le(rgba))
+    cache.flow_particle_buf[off + 28u64] = emissive
+    cache.flow_particle_buf[off + 29u64] = lio_flow_particle_blend(slot)
+    cache.flow_particle_buf[off + 30u64] = 0u8
+    cache.flow_particle_buf[off + 31u64] = 0u8
+    cache.flow_particle_counts[slot] = (idx + 1u64).to_u16()
 }
 
 priv fn lrl_flush_particles(mut cache: LioRenderCache, mut stats: LioRenderStats) needs { marrow.Gpu } {
@@ -1852,8 +2105,9 @@ pub fn lio_submit_world_render(
                                     } else {
                                         plate_rgba
                                     }
-                                    lrl_push_particle(
+                                    lrl_push_flow_particle(
                                         mut cache,
+                                        pkind,
                                         cx + fnrm[0].to_f32() * dist,
                                         cy + fnrm[1].to_f32() * dist,
                                         cz + fnrm[2].to_f32() * dist,
@@ -2111,13 +2365,13 @@ pub fn lio_submit_world_render(
                                 if LaserWorld.show_particles(st.world, lo) || LaserWorld.show_particles(st.world, hi) {
                                     let p1: f32 = lrl_frac(p0 + 0.5f32)
                                     let psz: f32 = 0.075f32 + 0.02f32 * core_wave
-                                    lrl_push_particle(
-                                        mut cache,
+                                    lrl_push_flow_particle(
+                                        mut cache, pkind,
                                         rsx + rdx * p0, rsy + rdy * p0, rsz + rdz * p0,
                                         psz, t_mod * 4.0f32, p_rgba, 245u8, mut stats,
                                     )
-                                    lrl_push_particle(
-                                        mut cache,
+                                    lrl_push_flow_particle(
+                                        mut cache, pkind,
                                         rsx + rdx * p1, rsy + rdy * p1, rsz + rdz * p1,
                                         psz * 0.85f32, -t_mod * 4.0f32, p_rgba, 230u8, mut stats,
                                     )
@@ -2167,6 +2421,7 @@ pub fn lio_submit_world_render(
     lrl_flush_beam_cores(mut cache, mut stats)
     lrl_flush_lines(mut cache, mut stats)
     lrl_flush_particles(mut cache, mut stats)
+    lrl_flush_all_flow_particles(mut cache, mut stats)
 
     stats
 }
