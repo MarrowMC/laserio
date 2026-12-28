@@ -431,12 +431,16 @@ test "block models bake cleanly and blockstates use canonical down-based 6-way r
     assert models_ok
 }
 
-test "build_laserio_mcnt_clot packs MCNT+MSHP and 26.1 items without shadowing upstream art" {
+test "build_laserio_mcnt_clot delegates to full standalone clot with models, textures, and en_us" {
     let clot_a: Vec<u8> = build_laserio_mcnt_clot()
     let clot_b: Vec<u8> = build_laserio_mcnt_clot()
     assert std.bytes.eq(clot_a.view_of(), clot_b.view_of())
 
+    let full: LaserContentPack = build_laserio_pack()
+    let full_raw: [u8] = full.clot.view_of()
     let raw: [u8] = clot_a.view_of()
+    assert std.bytes.eq(raw, full_raw)
+
     match pack.verify_digest(raw) {
         .Ok { value } => { let _ = value },
         .Err { error } => {
@@ -458,31 +462,46 @@ test "build_laserio_mcnt_clot packs MCNT+MSHP and 26.1 items without shadowing u
     ldt_assert_asset_str(raw, "assets/laserio/models/item/laser_connector.json", "{\"parent\":\"laserio:block/laser_connector\"}")
     ldt_assert_asset_str(raw, "assets/laserio/models/item/laser_connector_advanced.json", "{\"parent\":\"laserio:block/laser_connector_advanced\"}")
 
-    // Must not shadow upstream textures, block models, standalone item models, blockstates, or lang.
-    assert pack.lookup_tex_header(raw, "laserio:block/laser_node") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/textures/block/laser_node.png") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/models/block/laser_node.json") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/models/block/laser_connector.json") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/models/item/card_item.json") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/models/item/laser_wrench.json") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/blockstates/laser_node.json") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/blockstates/laser_connector.json") is .None
-    assert pack.lookup_asset(raw, "assets/laserio/lang/en_us.json") is .None
-    assert content.clot_models_pack(raw).len() == 0u64
-    assert content.clot_localization(raw).len() == 0u64
+    // Standalone procedural blockstates, block/item models, textures, and en_us.json are all exported
+    // so clean-checkout `marrow pack` and `marrow fuse` never emit missing-model checkerboards.
+    assert pack.lookup_tex_header(raw, "laserio:block/laser_node") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/blockstates/laser_node.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/blockstates/laser_connector.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/blockstates/laser_connector_advanced.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/block/laser_node.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/block/laser_connector.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/block/laser_connector_advanced.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/item/card_item.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/item/card_fluid.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/item/card_energy.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/item/card_redstone.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/item/card_chemical.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/models/item/laser_wrench.json") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/textures/block/laser_node.png") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/textures/block/laser_connector.png") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/textures/block/laser_connector_advanced.png") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/textures/item/card_fluid.png") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/textures/item/cardlayers/insert.png") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/textures/item/cardlayers/channel.png") is .Some(_)
+    assert pack.lookup_asset(raw, "assets/laserio/lang/en_us.json") is .Some(_)
+    assert pack.lookup_asset(raw, "data/laserio/loot_table/blocks/laser_node.json") is .Some(_)
+    assert pack.lookup_asset(raw, "data/laserio/tags/item/filters.json") is .Some(_)
+    assert pack.lookup_asset(raw, "data/minecraft/tags/block/mineable/pickaxe.json") is .Some(_)
+    assert content.clot_models_pack(raw).len() > 0u64
+    assert content.clot_localization(raw).len() > 0u64
+    assert text.locale_count(content.clot_localization(raw)) == LASERIO_LOCALE_KEY_COUNT
 
-    // Both companion and standalone clots embed the tag-expanded MRCP v2 recipe graph.
+    // All 30 exported recipe JSONs use Minecraft 26.4.1 bare-string ingredients (no legacy {"item":...}).
+    let rid: u32 = 1u32
+    while rid <= LASERIO_RECIPE_TOTAL {
+        let rj: str = build_laserio_recipe_json(rid)
+        assert !rj.contains("{\"item\":")
+        rid += 1u32
+    }
+
+    // Embeds the tag-expanded MRCP v2 recipe graph.
     let mrcp_tagged: Vec<u8> = build_laserio_recipe_mrcp_tagged()
     assert std.bytes.eq(content.clot_recipe_graph(raw), mrcp_tagged.view_of())
-
-    // Standalone build_laserio_pack also ships all 20 client item defs and 3 block item models.
-    let full: LaserContentPack = build_laserio_pack()
-    let full_raw: [u8] = full.clot.view_of()
-    assert std.bytes.eq(content.clot_recipe_graph(full_raw), mrcp_tagged.view_of())
-    ldt_assert_client_item_defs(full_raw)
-    ldt_assert_asset_str(full_raw, "assets/laserio/models/item/laser_node.json", "{\"parent\":\"laserio:block/laser_node\"}")
-    ldt_assert_asset_str(full_raw, "assets/laserio/models/item/laser_connector.json", "{\"parent\":\"laserio:block/laser_connector\"}")
-    ldt_assert_asset_str(full_raw, "assets/laserio/models/item/laser_connector_advanced.json", "{\"parent\":\"laserio:block/laser_connector_advanced\"}")
 
     // Tampering a single byte fails BLAKE3 digest verification.
     let bad: Vec<u8> = build_laserio_mcnt_clot()
