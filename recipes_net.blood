@@ -867,6 +867,14 @@ priv fn lrn_validate_card(c: CardConfig, allow_empty: bool) -> Option<LaserPacke
         if c.extract_amt < 1i64 {
             return .Some(.OutOfBounds)
         }
+    } else if c.kind == CARD_FLUID {
+        if c.extract_amt < 1i64 || c.extract_amt > LASERIO_CFG_MAX_FLUID_UNITS {
+            return .Some(.OutOfBounds)
+        }
+    } else if c.kind == CARD_CHEMICAL {
+        if c.extract_amt < 1i64 || c.extract_amt > LASERIO_CFG_MAX_CHEM_MB {
+            return .Some(.OutOfBounds)
+        }
     } else {
         let max_ext: i64 = card_max_extract(c.kind, c.overclockers, DEFAULT_MAX_FE_TICK)
         if c.extract_amt < 1i64 || c.extract_amt > max_ext {
@@ -2021,7 +2029,7 @@ pub fn apply_laserio_c2s(
                 return lrn_outcome(.InvalidCard)
             }
             if cur.kind != CARD_REDSTONE {
-                let max_ext: i64 = card_max_extract(cur.kind, cur.overclockers, world.max_fe_tick)
+                let max_ext: i64 = card_max_extract_cfg(cur.kind, cur.overclockers, LaserWorld.effective_config(world))
                 if p.card.extract_amt < 1i64 || p.card.extract_amt > max_ext {
                     return lrn_outcome(.InvalidCard)
                 }

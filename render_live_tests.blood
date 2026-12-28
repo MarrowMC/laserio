@@ -157,6 +157,19 @@ priv layer LrltCountingGpu(c: std.sync.Shared<std.sync.Mutex<LrltGpuCounts>>): m
             true
         })
     }
+    fn particles_draw_textured(blend: u8, tex_id: u32, instances_32b: [u8]) -> bool {
+        let _: u8 = blend
+        let _: u32 = tex_id
+        let n: u64 = instances_32b.len()
+        if n == 0u64 || (n % 32u64) != 0u64 {
+            return false
+        }
+        std.sync.Shared.with_mutex<LrltGpuCounts, bool>(c, |mut st: LrltGpuCounts| -> bool {
+            st.particle_calls += 1u32
+            st.particle_bytes += n.to_u32()
+            true
+        })
+    }
     fn set_camera(active: bool, x: f64, y: f64, z: f64, yaw: f32, pitch: f32) {
         let _: bool = active
         let _: f64 = x + y + z

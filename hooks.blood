@@ -5174,7 +5174,7 @@ priv fn lhk_get_active_card(st: LaserLiveState) -> CardConfig {
 
 priv fn lhk_set_active_card(mut st: LaserLiveState, c: CardConfig) {
     let clean: CardConfig = c
-    CardConfig.sanitize(mut clean, st.world.max_fe_tick)
+    CardConfig.sanitize_cfg(mut clean, LaserWorld.effective_config(st.world))
     lhk_clamp_card_energy(mut clean, st.world.max_fe_tick)
     if st.active_card_from_holder && st.active_card_slot.to_u64() < CARD_HOLDER_SLOTS {
         st.holder_card_configs[st.active_card_slot.to_u64()] = clean
@@ -9707,7 +9707,7 @@ priv fn lhk_sync_active_session_to_world(mut st: LaserLiveState) needs { marrow.
             if !st.active_card_stack_locked && card_bound_ok {
                 let card: CardConfig = lhk_get_active_card(st)
                 if !CardConfig.is_empty(card) {
-                    let fkind: u8 = sync_card_session_to_config(sess, mut card, st.world.max_fe_tick)
+                    let fkind: u8 = sync_card_session_to_config_cfg(sess, mut card, LaserWorld.effective_config(st.world))
                     if fkind != FILTER_NONE {
                         let f_st: storage.SlotStack = sess.get_slot(CARD_SLOT_FILTER)
                         let hydrated_mcp: bool = false
@@ -12003,6 +12003,7 @@ pub fn on_init() needs { marrow.Core, marrow.Save, marrow.Data } {
                 st.content_def_bytes = defs.len().to_u32()
                 st.initialized = true
             }
+            LaserWorld.apply_config(mut st.world, load_laserio_config())
             lhk_hydrate_clot_data(mut st)
             let mc: u32 = marrow.Core.mc_code()
             let host_recipes: u32 = marrow.Data.recipe_count()
@@ -12010,6 +12011,19 @@ pub fn on_init() needs { marrow.Core, marrow.Save, marrow.Data } {
                 marrow.LogLevel.Info,
                 "laserio: init ready (mc=${mc}, mcnt=${st.content_def_bytes}B, recipes=${st.recipe_count}, host_recipes=${host_recipes})",
             )
+        }
+    }
+}
+
+/// Hook entrypoint for `HOOK_CONFIG_RELOAD`: reloads the 5 upstream `Config.java`
+/// transfer-rate knobs from `marrow.Save.cfg_get` and applies them to the live `LaserWorld`.
+pub fn on_config_reload() needs { marrow.Core, marrow.Save } {
+    match lhk_acquire_live_state() {
+        .Busy => {}
+        .Ready { handle, persisted, state } => {
+            let st: LaserLiveState = move state
+            defer lhk_release_live_state(handle, persisted, move st)
+            LaserWorld.apply_config(mut st.world, load_laserio_config())
         }
     }
 }
@@ -13679,6 +13693,10 @@ pub fn on_world_load() needs {
             if status == LhkLoadStatus.Missing {
                 lhk_reset_world_for_missing_save(mut st)
             }
+            if status != LhkLoadStatus.Failed {
+                let merged_cfg: LaserRuntimeConfig = load_laserio_config_over(LaserWorld.effective_config(st.world))
+                LaserWorld.apply_config(mut st.world, merged_cfg)
+            }
             if was_open {
                 lhk_close_screen(mut st)
                 let _: bool = marrow.WorldWrite.close_screen(marrow.LOCAL_PLAYER_ID)
@@ -14313,6 +14331,10 @@ pub fn on_hud_2d() needs {
                     holder_docked: st.holder_docked,
                     holder_auto_pull: st.holder.active,
                     holder_is_card: h_is_card,
+                    base_fluid_mb: st.world.config.base_milli_buckets_fluid,
+                    mult_fluid_mb: st.world.config.multiplier_milli_buckets_fluid,
+                    base_chem_mb: st.world.config.base_milli_buckets_chemical,
+                    mult_chem_mb: st.world.config.multiplier_milli_buckets_chemical,
                 }
                 let act: LioGuiSdkAction = draw_card_screen_sdk(
                     th,
@@ -15063,6 +15085,18 @@ pub fn live_state_render_stats() -> LioRenderStats needs { marrow.Save } {
             let st: LaserLiveState = move state
             defer lhk_release_live_state(handle, persisted, move st)
             lhk_copy_render_stats(st.last_render_stats)
+        }
+    }
+}
+
+/// Returns the active `LaserRuntimeConfig` stored on the live `LaserWorld`.
+pub fn live_state_config() -> LaserRuntimeConfig needs { marrow.Save } {
+    match lhk_acquire_live_state() {
+        .Busy => LaserRuntimeConfig.defaults(),
+        .Ready { handle, persisted, state } => {
+            let st: LaserLiveState = move state
+            defer lhk_release_live_state(handle, persisted, move st)
+            LaserWorld.effective_config(st.world)
         }
     }
 }

@@ -19,6 +19,7 @@ pub const LASERIO_HOOKS_MASK: u64 = wire.HOOK_INIT
     | wire.HOOK_CHUNK_UNLOAD
     | wire.HOOK_WORLD_LOAD
     | wire.HOOK_WORLD_SAVE
+    | wire.HOOK_CONFIG_RELOAD
     | wire.HOOK_WORLD_RENDER_INSTANCED
     | wire.HOOK_HUD_2D
     | wire.HOOK_NET_C2S

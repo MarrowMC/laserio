@@ -1,0 +1,223 @@
+namespace laserio
+
+// Clean-room unit and `SimHost` tests for #23:
+// - `config_schema()` + `content.encode_cfg_schema`
+// - `Save.cfg_get` loading, clamping, malformed fallback, `on_init`, `on_world_load`, `on_config_reload`
+// - `LaserRuntimeConfig` scaling for fluid/chemical/energy cards, `LaserWorld.apply_config`, and GUI bounds
+// - `Gpu.particles_draw_textured` per-domain flow particles and GPU texture cleanup
+
+test "parity_config_schema_encodes_all_five_upstream_knobs" {
+    assert (LASERIO_HOOKS_MASK & wire.HOOK_CONFIG_RELOAD) != 0u64
+    let sc: content.CfgSchema = config_schema()
+    assert sc.mod_id == "laserio"
+    assert sc.len() == 5u64
+    assert sc.find("base_milli_buckets_fluid").is_some()
+    assert sc.find("multiplier_milli_buckets_fluid").is_some()
+    assert sc.find("max_fe_tick").is_some()
+    assert sc.find("base_milli_buckets_chemical").is_some()
+    assert sc.find("multiplier_milli_buckets_chemical").is_some()
+
+    let encoded: Result<Vec<u8>, content.ContentError> = content.encode_cfg_schema(sc)
+    let .Ok(bytes) = encoded else { assert false; return }
+    assert bytes.len() > 0u64
+
+    let d: LaserRuntimeConfig = LaserRuntimeConfig.defaults()
+    assert d.base_milli_buckets_fluid == 5_000i64
+    assert d.multiplier_milli_buckets_fluid == 10_000i64
+    assert d.max_fe_tick == 1_000_000i64
+    assert d.base_milli_buckets_chemical == 15_000i64
+    assert d.multiplier_milli_buckets_chemical == 60_000i64
+}
+
+test "parity_config_parser_and_card_scaling_and_world_reclamp" {
+    // Valid, trimmed, clamped, overflow, and malformed values.
+    assert parse_laserio_cfg_i64("  25000 \n", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 25_000i64
+    assert parse_laserio_cfg_i64("+42", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 42i64
+    assert parse_laserio_cfg_i64("0", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 1i64
+    assert parse_laserio_cfg_i64("-99", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 1i64
+    assert parse_laserio_cfg_i64("99999999999999999999999", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == LASERIO_CFG_MAX_INT
+    assert parse_laserio_cfg_i64("-99999999999999999999999", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 1i64
+    assert parse_laserio_cfg_i64("", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 5_000i64
+    assert parse_laserio_cfg_i64("abc", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 5_000i64
+    assert parse_laserio_cfg_i64("123x", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 5_000i64
+    assert parse_laserio_cfg_i64("-", 5_000i64, 1i64, LASERIO_CFG_MAX_INT) == 5_000i64
+
+    // Upstream max(oc * multiplier, base) when base > multiplier.
+    let cfg: LaserRuntimeConfig = LaserRuntimeConfig {
+        base_milli_buckets_fluid: 20_000i64,
+        multiplier_milli_buckets_fluid: 12_000i64,
+        max_fe_tick: 2_500_000i64,
+        base_milli_buckets_chemical: 30_000i64,
+        multiplier_milli_buckets_chemical: 100_000i64,
+    }
+    assert card_fluid_max_mb_cfg(0u8, cfg) == 20_000i64
+    assert card_fluid_max_mb_cfg(1u8, cfg) == 20_000i64
+    assert card_fluid_max_mb_cfg(2u8, cfg) == 24_000i64
+    assert card_max_extract_cfg(CARD_FLUID, 2u8, cfg) == 24_000i64 * FLUID_UNITS_PER_MB
+    assert card_chemical_max_mb_cfg(0u8, cfg) == 30_000i64
+    assert card_chemical_max_mb_cfg(3u8, cfg) == 300_000i64
+    assert card_max_extract_cfg(CARD_ENERGY, 0u8, cfg) == 2_500_000i64
+    assert card_max_extract_cfg(CARD_ITEM, 0u8, cfg) == 8i64
+
+    // GUI bounds and stepper honor runtime config.
+    assert lio_card_amount_bounds_cfg(CARD_FLUID, 0u8, cfg) == (1i64, 20_000i64)
+    assert lio_card_amount_bounds_cfg(CARD_CHEMICAL, 1u8, cfg) == (1i64, 100_000i64)
+    assert lio_card_amount_bounds_cfg(CARD_ENERGY, 0u8, cfg) == (LIO_CARD_ENERGY_MIN_FE, 2_500_000i64)
+    let stepped: i64 = lio_apply_card_amount_step_cfg(
+        19_500i64, 1i64, CARD_FLUID, 0u8, cfg,
+        StepperMods { shift: true, ctrl: true, is_mb: true },
+    )
+    assert stepped == 20_000i64
+
+    // LaserWorld.set_card respects raised config, and lowering via apply_config re-clamps live cards.
+    let w: LaserWorld = LaserWorld.new(4u64)
+    LaserWorld.apply_config(mut w, cfg)
+    let nid: u32 = LaserWorld.add_node(mut w, 0i32, graph.pack_pos(0i32, 64i32, 0i32), .Node, graph.DIR_DOWN)
+    let fc: CardConfig = CardConfig.new(CARD_FLUID)
+    fc.extract_amt = 18_000i64 * FLUID_UNITS_PER_MB
+    assert LaserWorld.set_card(mut w, nid, graph.DIR_NORTH, 0u64, fc)
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 0u64).extract_amt == 18_000i64 * FLUID_UNITS_PER_MB
+
+    let cc: CardConfig = CardConfig.new(CARD_CHEMICAL)
+    cc.overclockers = 1u8
+    cc.extract_amt = 90_000i64
+    assert LaserWorld.set_card(mut w, nid, graph.DIR_NORTH, 1u64, cc)
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 1u64).extract_amt == 90_000i64
+
+    let ec: CardConfig = CardConfig.new(CARD_ENERGY)
+    ec.extract_amt = 2_000_000i64
+    assert LaserWorld.set_card(mut w, nid, graph.DIR_NORTH, 2u64, ec)
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 2u64).extract_amt == 2_000_000i64
+
+    let low: LaserRuntimeConfig = LaserRuntimeConfig {
+        base_milli_buckets_fluid: 2_000i64,
+        multiplier_milli_buckets_fluid: 4_000i64,
+        max_fe_tick: 50_000i64,
+        base_milli_buckets_chemical: 5_000i64,
+        multiplier_milli_buckets_chemical: 10_000i64,
+    }
+    LaserWorld.apply_config(mut w, low)
+    assert w.max_fe_tick == 50_000i64
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 0u64).extract_amt == 2_000i64 * FLUID_UNITS_PER_MB
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 1u64).extract_amt == 10_000i64
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 2u64).extract_amt == 50_000i64
+}
+
+test "parity_config_simhost_init_reload_and_world_load" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+
+    provide { marrow.SimHost(sim) } {
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_BASE_MB_FLUID, "8000")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_MULT_MB_FLUID, "16000")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_MAX_FE_TICK, "250000")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_BASE_MB_CHEMICAL, "not-a-number")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_MULT_MB_CHEMICAL, "0")
+
+        on_init()
+        let c0: LaserRuntimeConfig = live_state_config()
+        assert c0.base_milli_buckets_fluid == 8_000i64
+        assert c0.multiplier_milli_buckets_fluid == 16_000i64
+        assert c0.max_fe_tick == 250_000i64
+        assert c0.base_milli_buckets_chemical == DEFAULT_BASE_MB_CHEMICAL
+        assert c0.multiplier_milli_buckets_chemical == 1i64
+
+        // Updating and clearing keys takes effect on on_config_reload.
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_BASE_MB_FLUID, "12000")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_MAX_FE_TICK, "")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_BASE_MB_CHEMICAL, "25000")
+        marrow.Save.cfg_set(LASERIO_CFG_KEY_MULT_MB_CHEMICAL, "75000")
+        on_config_reload()
+        let c1: LaserRuntimeConfig = live_state_config()
+        assert c1.base_milli_buckets_fluid == 12_000i64
+        assert c1.multiplier_milli_buckets_fluid == 16_000i64
+        assert c1.max_fe_tick == DEFAULT_MAX_FE_TICK
+        assert c1.base_milli_buckets_chemical == 25_000i64
+        assert c1.multiplier_milli_buckets_chemical == 75_000i64
+
+        // Missing-save on_world_load resets the world and re-applies configured overrides.
+        on_world_load()
+        let c2: LaserRuntimeConfig = live_state_config()
+        assert c2 == c1
+
+        on_shutdown()
+    }
+}
+
+test "parity_textured_flow_particles_per_domain_and_release" {
+    // All 4 procedural 16x16 sprites are non-empty, have transparent corners, and differ.
+    let s0: [u8; 1024] = [0u8; 1024]
+    let s1: [u8; 1024] = [0u8; 1024]
+    let s2: [u8; 1024] = [0u8; 1024]
+    let s3: [u8; 1024] = [0u8; 1024]
+    lio_fill_flow_sprite_rgba8(LIO_FLOW_TEX_ITEM, mut s0)
+    lio_fill_flow_sprite_rgba8(LIO_FLOW_TEX_FLUID, mut s1)
+    lio_fill_flow_sprite_rgba8(LIO_FLOW_TEX_CHEMICAL, mut s2)
+    lio_fill_flow_sprite_rgba8(LIO_FLOW_TEX_ENERGY, mut s3)
+    assert s0[3u64] == 0u8 && s1[3u64] == 0u8 && s2[3u64] == 0u8 && s3[3u64] == 0u8
+    assert !std.bytes.eq(s0, s1) && !std.bytes.eq(s1, s2) && !std.bytes.eq(s2, s3) && !std.bytes.eq(s0, s3)
+
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+
+    let st: LaserLiveState = LaserLiveState.new()
+    let kinds: [u8; 4] = [CARD_ITEM, CARD_FLUID, CARD_CHEMICAL, CARD_ENERGY]
+    let ki: u64 = 0u64
+    while ki < 4u64 {
+        let z: i32 = (ki * 2u64).to_i32()
+        let pa: u64 = graph.pack_pos(0i32, 64i32, z)
+        let pb: u64 = graph.pack_pos(2i32, 64i32, z)
+        let na: u32 = LaserWorld.add_node(mut st.world, 0i32, pa, .Node, graph.DIR_DOWN)
+        let _: u32 = LaserWorld.add_node(mut st.world, 0i32, pb, .Node, graph.DIR_DOWN)
+        assert LaserWorld.set_card(mut st.world, na, mesh.FACE_UP, 0u64, CardConfig.new(kinds[ki]))
+        assert lrlt_link_two(mut st.world, 0i32, pa, 0i32, pb) == .LinkedLocal
+        st.world.face_ops_used[na.to_u64()][mesh.FACE_UP.to_u64()] = 1u8
+        ki += 1u64
+    }
+
+    let cache: LioRenderCache = LioRenderCache.new()
+    provide { marrow.SimHost(sim) } {
+        let rs: LioRenderStats = lio_submit_world_render(mut cache, st, 0i32, 1.0f32, 1.0f32, 64.5f32, 3.0f32, 64.0f32, .None)
+        // Each of the 4 active links emits 2 link flow particles + 1 face spark = 12 total.
+        assert rs.particles_submitted == 12u32
+    }
+
+    let t_item: u32 = LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_ITEM)
+    let t_fluid: u32 = LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_FLUID)
+    let t_chem: u32 = LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_CHEMICAL)
+    let t_en: u32 = LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_ENERGY)
+    assert t_item != 0u32 && t_fluid != 0u32 && t_chem != 0u32 && t_en != 0u32
+    assert t_item != t_fluid && t_fluid != t_chem && t_chem != t_en && t_item != t_en
+
+    let draws_ok: bool = std.sync.Shared.with_mutex<marrow.SimState, bool>(sim, |mut ss: marrow.SimState| -> bool {
+        if ss.particle_draws.len() != 4u64 {
+            return false
+        }
+        ss.particle_draws[0u64].tex_id == t_item
+            && ss.particle_draws[0u64].blend == LIO_PARTICLE_BLEND_ALPHA
+            && ss.particle_draws[0u64].instances_32b.len() == 3u64 * 32u64
+            && ss.particle_draws[1u64].tex_id == t_fluid
+            && ss.particle_draws[1u64].blend == LIO_PARTICLE_BLEND_ALPHA
+            && ss.particle_draws[1u64].instances_32b.len() == 3u64 * 32u64
+            && ss.particle_draws[2u64].tex_id == t_chem
+            && ss.particle_draws[2u64].blend == LIO_PARTICLE_BLEND_ALPHA
+            && ss.particle_draws[2u64].instances_32b.len() == 3u64 * 32u64
+            && ss.particle_draws[3u64].tex_id == t_en
+            && ss.particle_draws[3u64].blend == LIO_PARTICLE_BLEND_ADDITIVE
+            && ss.particle_draws[3u64].instances_32b.len() == 3u64 * 32u64
+    })
+    assert draws_ok
+
+    // Releasing GPU handles destroys all 4 flow textures and resets cached IDs to 0.
+    provide { marrow.SimHost(sim) } {
+        LioRenderCache.release_gpu_handles(mut cache)
+        assert !marrow.Gpu.tex_destroy(t_item)
+        assert !marrow.Gpu.tex_destroy(t_fluid)
+        assert !marrow.Gpu.tex_destroy(t_chem)
+        assert !marrow.Gpu.tex_destroy(t_en)
+    }
+    assert LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_ITEM) == 0u32
+    assert LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_FLUID) == 0u32
+    assert LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_CHEMICAL) == 0u32
+    assert LioRenderCache.flow_tex_id(cache, LIO_FLOW_TEX_ENERGY) == 0u32
+}

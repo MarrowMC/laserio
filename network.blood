@@ -209,6 +209,8 @@ pub struct LaserWorld {
     pub catalog: ResourceCatalog,
     /// Configurable per-tick FE limit for tierless `CardEnergy`.
     pub max_fe_tick: i64,
+    /// Runtime transfer-rate configuration matching upstream `Config.java`.
+    pub config: LaserRuntimeConfig,
     /// Per-domain (`Item`, `Fluid`, `Energy`, `Chemical`) compiled component router banks.
     pub routers: [DomainRouterBank; 4],
     /// Cycle-safe 16-channel network redstone bus.
@@ -249,6 +251,33 @@ pub fn dist_sq_pos(a: u64, b: u64) -> i64 {
     dx * dx + dy * dy + dz * dz
 }
 
+/// Returns the active `LaserRuntimeConfig` for `w`, honoring direct `w.max_fe_tick` updates.
+@budget(max_heap_allocs: 0)
+pub fn LaserWorld.effective_config(w: LaserWorld) -> LaserRuntimeConfig {
+    let cfg: LaserRuntimeConfig = w.config
+    cfg.max_fe_tick = if w.max_fe_tick < 1i64 { 1i64 } else { w.max_fe_tick }
+    cfg
+}
+
+/// Applies a clamped `LaserRuntimeConfig` to `w`, syncing `w.max_fe_tick` and re-clamping
+/// any installed card whose `extract_amt` exceeds the new per-kind maximum.
+pub fn LaserWorld.apply_config(mut w: LaserWorld, cfg: LaserRuntimeConfig) {
+    let clean: LaserRuntimeConfig = LaserRuntimeConfig.clamped(cfg)
+    w.config = clean
+    w.max_fe_tick = clean.max_fe_tick
+    let i: u64 = 0u64
+    while i < w.cards.len() {
+        let c: CardConfig = w.cards[i]
+        if c.kind != CARD_EMPTY && c.kind != CARD_REDSTONE {
+            let max_ext: i64 = card_max_extract_cfg(c.kind, c.overclockers, clean)
+            if c.extract_amt > max_ext {
+                w.cards[i].extract_amt = max_ext
+            }
+        }
+        i += 1u64
+    }
+}
+
 /// Allocates a new `LaserWorld` pre-sized for approximately `initial_nodes` blocks.
 pub fn LaserWorld.new(initial_nodes: u64) -> LaserWorld {
     let cap: u64 = if initial_nodes < 8u64 { 8u64 } else { initial_nodes }
@@ -280,6 +309,7 @@ pub fn LaserWorld.new(initial_nodes: u64) -> LaserWorld {
         filters: FilterPool.new(),
         catalog: ResourceCatalog.new(),
         max_fe_tick: DEFAULT_MAX_FE_TICK,
+        config: LaserRuntimeConfig.defaults(),
         routers: [domain_bank_new(), domain_bank_new(), domain_bank_new(), domain_bank_new()],
         rs_net: graph.RedstoneNet.new(cap.to_u32(), cap.to_u32()),
         push_nodes: Vec.with_capacity<u32>(32u64),
@@ -1232,7 +1262,7 @@ pub fn LaserWorld.set_card(
         return false
     }
     let clean: CardConfig = card
-    CardConfig.sanitize(mut clean, w.max_fe_tick)
+    CardConfig.sanitize_cfg(mut clean, LaserWorld.effective_config(w))
     clean.router_ep = ROUTER_EP_NONE
     clean.sleep_rem = 0u16
     clean.backoff_shift = 0u8
