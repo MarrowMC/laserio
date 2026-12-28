@@ -741,6 +741,10 @@ pub fn build_laserio_pack() -> LaserContentPack {
         "{\"replace\":false,\"values\":[\"laserio:filter_basic\",\"laserio:filter_count\",\"laserio:filter_tag\",\"laserio:filter_mod\",\"laserio:filter_nbt\"]}",
     )
     clot.add_asset(
+        "data/laserio/tags/item/chemical_card_circuit.json",
+        "{\"replace\":false,\"values\":[\"minecraft:comparator\",{\"id\":\"#c:circuits/basic\",\"required\":false}]}",
+    )
+    clot.add_asset(
         "data/minecraft/tags/block/mineable/pickaxe.json",
         "{\"replace\":false,\"values\":[\"laserio:laser_node\",\"laserio:laser_connector\",\"laserio:laser_connector_advanced\"]}",
     )
