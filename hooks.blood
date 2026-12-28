@@ -1479,19 +1479,35 @@ priv fn lhk_port_hash_is_packed_key(kind_u8: u8, resource_hash: u64, meta_id: u3
         && (raw_meta == 0u32 || raw_meta == meta_id)
 }
 
-priv fn lhk_port_view_to_resource_key(domain: u64, pv: marrow.PortView) -> Option<resource.ResourceKey> {
-    if !pv.present || pv.amount <= 0i64 || pv.resource_hash == 0u64 {
+priv fn lhk_canonical_energy_hash() -> u64 {
+    marrow.channel_hash("marrow:energy")
+}
+
+priv fn lhk_port_entry_to_resource_key(
+    domain: u64,
+    resource_hash: u64,
+    meta_id: u32,
+    amount: i64,
+) -> Option<resource.ResourceKey> {
+    if amount <= 0i64 || resource_hash == 0u64 {
         return .None
     }
     let .Some(kind) = lhk_port_domain_to_resource_kind(domain) else {
         return .None
     }
     let kind_u8: u8 = resource.kind_to_u8(kind)
-    if lhk_port_hash_is_packed_key(kind_u8, pv.resource_hash, pv.meta_id) {
-        return .Some(resource.key_with_meta(resource.key_from_bits(pv.resource_hash), pv.meta_id))
+    if lhk_port_hash_is_packed_key(kind_u8, resource_hash, meta_id) {
+        return .Some(resource.key_with_meta(resource.key_from_bits(resource_hash), meta_id))
     }
-    let id28: u32 = content.canonical_fold_id28(pv.resource_hash)
-    .Some(resource.key_new(kind, id28, pv.meta_id))
+    let id28: u32 = content.canonical_fold_id28(resource_hash)
+    .Some(resource.key_new(kind, id28, meta_id))
+}
+
+priv fn lhk_port_view_to_resource_key(domain: u64, pv: marrow.PortView) -> Option<resource.ResourceKey> {
+    if !pv.present {
+        return .None
+    }
+    lhk_port_entry_to_resource_key(domain, pv.resource_hash, pv.meta_id, pv.amount)
 }
 
 priv fn lhk_port_hash_matches_key(
@@ -1593,6 +1609,7 @@ priv fn lhk_port_ctx_lookup_hash(pctx_h: u64, key_bits: u64) -> Option<u64> {
 
 priv fn lhk_port_view_has_identity(pv: marrow.PortView) -> bool {
     pv.present
+        && (pv.flags & marrow.PORT_FLAG_DYNAMIC) == 0u32
         && pv.resource_hash != 0u64
         && (pv.amount > 0i64 || (pv.flags & marrow.PORT_FLAG_FILTERED) != 0u32)
 }
@@ -1605,12 +1622,16 @@ priv fn lhk_port_resolve_hash(
 ) -> u64 {
     // Adopt an active populated or filtered endpoint's wire hash first so base+meta,
     // full+meta, and raw-hash peers merge cleanly even when `pctx` recorded another source.
-    let energy_compat: bool = kind_u8 == resource.kind_to_u8(.Energy) && pv.meta_id == resource.key_meta_hash(key)
+    let is_energy: bool = kind_u8 == resource.kind_to_u8(.Energy)
+    let energy_compat: bool = is_energy && pv.meta_id == resource.key_meta_hash(key)
     if lhk_port_view_has_identity(pv) && (lhk_port_hash_matches_key(kind_u8, pv.resource_hash, pv.meta_id, key) || energy_compat) {
         return pv.resource_hash
     }
     if lhk_port_ctx_lookup_hash(pctx_h, key.bits) is .Some(h) {
         return h
+    }
+    if is_energy {
+        return lhk_canonical_energy_hash()
     }
     // Default empty/unfiltered endpoints without a `pctx` entry to canonical full
     // `ResourceKey.bits` (`full K + meta`) so subsequent direct peer pushes merge cleanly.
@@ -1778,6 +1799,45 @@ priv fn lhk_storage_wire_key(pctx_h: u64, key: resource.ResourceKey) -> resource
     key
 }
 
+priv fn lhk_vanilla_storage_transfer(
+    dim: i32,
+    x: i32,
+    y: i32,
+    z: i32,
+    face: u8,
+    is_item: bool,
+    wkey: resource.ResourceKey,
+    meta_id: u32,
+    signed_delta: i64,
+    simulate: bool,
+) -> marrow.TransferResult needs { marrow.WorldWrite } {
+    if is_item {
+        if meta_id == marrow.META_ID_INVALID {
+            return marrow.TransferResult { moved: 0i64, remaining: signed_delta, simulated: simulate }
+        }
+        let item_kind_u8: u8 = resource.kind_to_u8(.Item)
+        if wkey.bits != 0u64
+            && (lhk_is_known_laserio_raw_hash(wkey.bits)
+                || !lhk_port_hash_is_packed_key(item_kind_u8, wkey.bits, meta_id))
+        {
+            return marrow.WorldWrite.storage_transfer_ex(
+                dim,
+                x,
+                y,
+                z,
+                face,
+                marrow.STORAGE_SLOT_ANY,
+                wkey.bits,
+                meta_id,
+                signed_delta,
+                0u16,
+                simulate,
+            )
+        }
+    }
+    marrow.WorldWrite.storage_transfer(dim, x, y, z, face, wkey, signed_delta, simulate)
+}
+
 priv fn lhk_v2_storage_transfer(
     pctx_h: u64,
     dim: i32,
@@ -1802,13 +1862,14 @@ priv fn lhk_v2_storage_transfer(
     }
     let kind_u8: u8 = resource.kind_to_u8(kind)
     let meta_id: u32 = resource.key_meta_hash(key)
+    let is_item: bool = domain == marrow.PORT_DOMAIN_ITEM
 
     if simulate {
         lhk_port_ctx_flush(pctx_h)
         let pv: marrow.PortView = lhk_query_port_endpoint(dim, x, y, z, face, domain)
         if !pv.present {
             let wkey: resource.ResourceKey = lhk_storage_wire_key(pctx_h, key)
-            return marrow.WorldWrite.storage_transfer(dim, x, y, z, face, wkey, signed_delta, true)
+            return lhk_vanilla_storage_transfer(dim, x, y, z, face, is_item, wkey, meta_id, signed_delta, true)
         }
         let rhash: u64 = lhk_port_resolve_hash(pctx_h, kind_u8, pv, key)
         if signed_delta > 0i64 {
@@ -1828,7 +1889,7 @@ priv fn lhk_v2_storage_transfer(
         let pv: marrow.PortView = lhk_query_port_endpoint(dim, x, y, z, face, domain)
         if !pv.present {
             let wkey: resource.ResourceKey = lhk_storage_wire_key(pctx_h, key)
-            return marrow.WorldWrite.storage_transfer(dim, x, y, z, face, wkey, signed_delta, false)
+            return lhk_vanilla_storage_transfer(dim, x, y, z, face, is_item, wkey, meta_id, signed_delta, false)
         }
         let rhash: u64 = lhk_port_resolve_hash(pctx_h, kind_u8, pv, key)
         let want: i64 = lhk_clamp_neg_i64(signed_delta)
@@ -1901,8 +1962,9 @@ priv fn lhk_v2_storage_transfer(
                 return marrow.TransferResult { moved: 0i64, remaining: signed_delta, simulated: false }
             }
             let dst_has_id: bool = lhk_port_view_has_identity(pv)
+            let dst_energy_compat: bool = kind_u8 == resource.kind_to_u8(.Energy) && pv.meta_id == meta_id
             let dst_matches: bool = if dst_has_id {
-                lhk_port_hash_matches_key(kind_u8, pv.resource_hash, pv.meta_id, key)
+                lhk_port_hash_matches_key(kind_u8, pv.resource_hash, pv.meta_id, key) || dst_energy_compat
             } else {
                 true
             }
@@ -1989,7 +2051,7 @@ priv fn lhk_v2_storage_transfer(
         } else {
             lhk_storage_wire_key(pctx_h, key)
         }
-        let sim_v: marrow.TransferResult = marrow.WorldWrite.storage_transfer(dim, x, y, z, face, dst_vkey, need, true)
+        let sim_v: marrow.TransferResult = lhk_vanilla_storage_transfer(dim, x, y, z, face, is_item, dst_vkey, meta_id, need, true)
         let can_v: i64 = lhk_clamp_nonneg_le(sim_v.moved, need)
         let took: i64 = if can_v > 0i64 {
             let raw_tk: i64 = marrow.WorldWrite.port_extract(
@@ -2016,7 +2078,7 @@ priv fn lhk_v2_storage_transfer(
         }
         let moved_v: i64 = 0i64
         if took > 0i64 {
-            let put_v: marrow.TransferResult = marrow.WorldWrite.storage_transfer(dim, x, y, z, face, dst_vkey, took, false)
+            let put_v: marrow.TransferResult = lhk_vanilla_storage_transfer(dim, x, y, z, face, is_item, dst_vkey, meta_id, took, false)
             moved_v = lhk_clamp_nonneg_le(put_v.moved, took)
             if moved_v < took {
                 let _: i64 = marrow.WorldWrite.port_insert(
@@ -2036,7 +2098,7 @@ priv fn lhk_v2_storage_transfer(
         let extra_v: i64 = 0i64
         if left_pend == 0i64 && signed_delta > need && moved_v == took {
             let rem_ask: i64 = signed_delta - need
-            let ev: marrow.TransferResult = marrow.WorldWrite.storage_transfer(dim, x, y, z, face, dst_vkey, rem_ask, false)
+            let ev: marrow.TransferResult = lhk_vanilla_storage_transfer(dim, x, y, z, face, is_item, dst_vkey, meta_id, rem_ask, false)
             extra_v = lhk_clamp_nonneg_le(ev.moved, rem_ask)
         }
         let moved: i64 = moved_v + extra_v
@@ -2046,7 +2108,7 @@ priv fn lhk_v2_storage_transfer(
     lhk_port_materialize_pending(pend)
     if !pv.present {
         let wkey: resource.ResourceKey = lhk_storage_wire_key(pctx_h, key)
-        return marrow.WorldWrite.storage_transfer(dim, x, y, z, face, wkey, signed_delta, false)
+        return lhk_vanilla_storage_transfer(dim, x, y, z, face, is_item, wkey, meta_id, signed_delta, false)
     }
     let rhash: u64 = lhk_port_resolve_hash(pctx_h, kind_u8, pv, key)
     let raw_acc: i64 = marrow.WorldWrite.port_insert(dim, x, y, z, pv.face, domain, rhash, meta_id, signed_delta, false)
@@ -2074,9 +2136,41 @@ priv fn lhk_v2_storage_list(
     while domain < marrow.PORT_DOMAIN_COUNT {
         let pv: marrow.PortView = lhk_query_port_endpoint(dim, x, y, z, face, domain)
         if pv.present {
-            port_domain_mask = port_domain_mask | (1u8 << domain.to_u8())
+            if domain < 8u64 {
+                port_domain_mask = port_domain_mask | (1u8 << domain.to_u8())
+            }
             if written < cap {
-                if lhk_port_view_to_resource_key(domain, pv) is .Some(rk) {
+                if (pv.flags & marrow.PORT_FLAG_DYNAMIC) != 0u32 {
+                    let start: u32 = 0u32
+                    while written < cap {
+                        let page: [marrow.PortSlotView; 64] = [marrow.port_slot_view_empty(); 64]
+                        let total: u32 = marrow.WorldRead.port_slots_query(dim, x, y, z, pv.face, domain, start, mut page)
+                        if total <= start {
+                            break
+                        }
+                        let rem_slots: u64 = (total - start).to_u64()
+                        let page_cap: u64 = if marrow.PORT_IO_MAX_SLOTS < page.len() { marrow.PORT_IO_MAX_SLOTS } else { page.len() }
+                        let got: u64 = if rem_slots < page_cap { rem_slots } else { page_cap }
+                        if got == 0u64 {
+                            break
+                        }
+                        let pi: u64 = 0u64
+                        while pi < got && written < cap {
+                            let sv: marrow.PortSlotView = page[pi]
+                            if lhk_port_entry_to_resource_key(domain, sv.resource_hash, sv.meta_id, sv.amount) is .Some(rk) {
+                                lhk_port_ctx_record_hash(pctx_h, rk.bits, sv.resource_hash)
+                                out[written] = resource.stack_new(rk, sv.amount)
+                                written += 1u64
+                            }
+                            pi += 1u64
+                        }
+                        let next_start: u64 = start.to_u64() + got
+                        if next_start >= total.to_u64() || next_start > 0xFFFF_FFFFu64 {
+                            break
+                        }
+                        start = next_start.to_u32()
+                    }
+                } else if lhk_port_view_to_resource_key(domain, pv) is .Some(rk) {
                     lhk_port_ctx_record_hash(pctx_h, rk.bits, pv.resource_hash)
                     out[written] = resource.stack_new(rk, pv.amount)
                     written += 1u64
@@ -2085,7 +2179,7 @@ priv fn lhk_v2_storage_list(
         }
         domain += 1u64
     }
-    if port_domain_mask != LHK_PORT_ALL_DOMAINS_MASK && written < cap {
+    if (port_domain_mask & LHK_PORT_ALL_DOMAINS_MASK) != LHK_PORT_ALL_DOMAINS_MASK && written < cap {
         let slot: u16 = 0u16
         while slot < LHK_PORT_SCAN_SLOTS && written < cap {
             let sh: marrow.StackHandle = marrow.WorldRead.port_slot_get(dim, x, y, z, face, slot)
@@ -11273,11 +11367,8 @@ priv fn lhk_node_face_port_specs(w: LaserWorld, nid: u32, face: u8) -> [LhkFaceP
         }
         s += 1u64
     }
-    // Keep buffered ENERGY push-through endpoints insert-only so neighbors cannot pull back
-    // queued FE before lhk_portbus_drain_energy_push_ports forwards it.
-    if out[marrow.PORT_DOMAIN_ENERGY].capacity > 0i64 {
-        out[marrow.PORT_DOMAIN_ENERGY].access = marrow.PORT_ACCESS_INSERT
-    }
+    // Extract-only ENERGY faces remain PORT_ACCESS_INSERT; faces that also hold an enabled
+    // Insert or Stock ENERGY card keep PORT_ACCESS_BOTH so neighbors see both directions.
     out
 }
 
@@ -11332,14 +11423,14 @@ priv fn lhk_portbus_reclaim_energy_push_ports(
     mut st: LaserLiveState,
 ) -> u64 needs { marrow.WorldRead, marrow.WorldWrite } {
     let reclaimed: u64 = 0u64
-    let ek: resource.ResourceKey = energy_key()
+    let canon_fe: u64 = lhk_canonical_energy_hash()
     let pi: u64 = 0u64
     while pi < st.tracked_ports.len() {
         let k: marrow.PortEndpointKey = st.tracked_ports[pi].key
         if k.domain == marrow.PORT_DOMAIN_ENERGY && k.face < graph.DIR_COUNT {
             let pv: marrow.PortView = lhk_query_port_endpoint(k.dim, k.x, k.y, k.z, k.face, marrow.PORT_DOMAIN_ENERGY)
             if pv.present && pv.amount > 0i64 && LaserWorld.node_at_xyz(st.world, k.dim, k.x, k.y, k.z).is_some() {
-                let rhash: u64 = if pv.resource_hash != 0u64 { pv.resource_hash } else { ek.bits }
+                let rhash: u64 = if pv.resource_hash != 0u64 { pv.resource_hash } else { canon_fe }
                 let existing_idx: Option<u64> = .None
                 let ei: u64 = 0u64
                 while ei < st.pending_energy_push.len() {
@@ -11400,7 +11491,7 @@ priv fn lhk_portbus_restage_energy_push_ports(
         return false
     }
     let changed: bool = false
-    let ek: resource.ResourceKey = energy_key()
+    let canon_fe: u64 = lhk_canonical_energy_hash()
     let i: u64 = 0u64
     while i < st.pending_energy_push.len() {
         let ep: LhkPendingEnergyPush = st.pending_energy_push[i]
@@ -11430,7 +11521,7 @@ priv fn lhk_portbus_restage_energy_push_ports(
                         } else if ep.resource_hash != 0u64 {
                             ep.resource_hash
                         } else {
-                            ek.bits
+                            canon_fe
                         }
                         if marrow.WorldWrite.port_sync_state(
                             ep.dim, ep.x, ep.y, ep.z, ep.face, marrow.PORT_DOMAIN_ENERGY,
@@ -11561,6 +11652,252 @@ priv fn lhk_portbus_sync_node_ports(mut st: LaserLiveState) needs { marrow.World
     }
 }
 
+@derive(Copy)
+priv struct LhkEnergyPushTarget {
+    priv dim: i32,
+    priv x: i32,
+    priv y: i32,
+    priv z: i32,
+    priv side: u8,
+    priv prio: i16,
+    priv lim: u8,
+}
+
+priv fn lhk_energy_push_target_empty() -> LhkEnergyPushTarget {
+    LhkEnergyPushTarget { dim: 0i32, x: 0i32, y: 0i32, z: 0i32, side: 0u8, prio: 0i16, lim: 100u8 }
+}
+
+priv fn lhk_portbus_collect_energy_targets(
+    w: LaserWorld,
+    src_nid: u32,
+    src_face: u8,
+    cid: u32,
+    channel: u8,
+    mut out: [LhkEnergyPushTarget],
+) -> u64 {
+    let cap: u64 = if out.len() < LHK_PUSH_MAX_TARGETS { out.len() } else { LHK_PUSH_MAX_TARGETS }
+    let t_len: u64 = 0u64
+    let slots: u64 = graph.GridManager.slot_count(w.grid).to_u64()
+    let dni: u64 = 0u64
+    while dni < slots && t_len < cap {
+        let dnid: u32 = dni.to_u32()
+        if LaserWorld.is_alive(w, dnid)
+            && LaserWorld.is_loaded(w, dnid)
+            && graph.GridManager.component_of(w.grid, dnid) == cid
+            && dni < w.node_kind.len()
+            && w.node_kind[dni] == BLK_LASER_NODE.to_u8()
+        {
+            let ddim: i32 = w.grid.node_dim[dni]
+            let dpos: u64 = w.grid.node_pos[dni]
+            let df: u8 = 0u8
+            while df < graph.DIR_COUNT && t_len < cap {
+                if !(dnid == src_nid && df == src_face) && !LaserWorld.is_face_wrench_disabled(w, dnid, df) {
+                    let ds: u64 = 0u64
+                    while ds < SLOTS_PER_FACE && t_len < cap {
+                        let dc: CardConfig = LaserWorld.get_card(w, dnid, df, ds)
+                        if dc.kind == CARD_ENERGY
+                            && (dc.mode == MODE_INSERT || dc.mode == MODE_STOCK)
+                            && dc.enabled != 0u8
+                            && dc.channel == channel
+                        {
+                            let (tx, ty, tz) = graph.unpack_pos(graph.offset_pos(dpos, df))
+                            out[t_len] = LhkEnergyPushTarget {
+                                dim: ddim,
+                                x: tx,
+                                y: ty,
+                                z: tz,
+                                side: CardConfig.effective_target_side(dc, df),
+                                prio: dc.priority,
+                                lim: if dc.insert_limit_pct > 100u8 { 100u8 } else { dc.insert_limit_pct },
+                            }
+                            t_len += 1u64
+                        }
+                        ds += 1u64
+                    }
+                }
+                df += 1u8
+            }
+        }
+        dni += 1u64
+    }
+    t_len
+}
+
+priv fn lhk_portbus_insert_energy_target(
+    t: LhkEnergyPushTarget,
+    pv_dst: marrow.PortView,
+    amount: i64,
+    default_hash: u64,
+    ek: resource.ResourceKey,
+    simulate: bool,
+) -> i64 needs { marrow.WorldWrite } {
+    if amount <= 0i64 {
+        return 0i64
+    }
+    let ask: i64 = amount
+    if pv_dst.present && pv_dst.capacity > 0i64 && t.lim < 100u8 {
+        let max_fill: i64 = (pv_dst.capacity / 100i64) * t.lim.to_i64()
+            + ((pv_dst.capacity % 100i64) * t.lim.to_i64()) / 100i64
+        let room: i64 = if max_fill > pv_dst.amount { max_fill - pv_dst.amount } else { 0i64 }
+        if room < ask {
+            ask = room
+        }
+    }
+    if ask <= 0i64 {
+        return 0i64
+    }
+    if pv_dst.present {
+        let rhash: u64 = if lhk_port_view_has_identity(pv_dst) { pv_dst.resource_hash } else { default_hash }
+        lhk_clamp_nonneg_le(
+            marrow.WorldWrite.port_insert(
+                t.dim, t.x, t.y, t.z,
+                pv_dst.face, marrow.PORT_DOMAIN_ENERGY, rhash, 0u32, ask, simulate,
+            ),
+            ask,
+        )
+    } else {
+        lhk_clamp_nonneg_le(
+            marrow.WorldWrite.storage_transfer(
+                t.dim, t.x, t.y, t.z,
+                t.side, ek, ask, simulate,
+            ).moved,
+            ask,
+        )
+    }
+}
+
+priv fn lhk_portbus_flush_energy_push_at(
+    mut st: LaserLiveState,
+    dim: i32,
+    x: i32,
+    y: i32,
+    z: i32,
+) -> (i64, i64) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let ek: resource.ResourceKey = energy_key()
+    let canon_fe: u64 = lhk_canonical_energy_hash()
+    let node_opt: Option<u32> = LaserWorld.node_at_xyz(st.world, dim, x, y, z)
+    let cid: u32 = if node_opt is .Some(nid) {
+        let _: bool = graph.GridManager.rebuild_if_dirty(mut st.world.grid)
+        graph.GridManager.component_of(st.world.grid, nid)
+    } else {
+        graph.COMP_NONE
+    }
+    let forwarded: i64 = 0i64
+    let dropped: i64 = 0i64
+    let f: u8 = 0u8
+    while f < graph.DIR_COUNT {
+        let avail: i64 = 0i64
+        let src_hash: u64 = 0u64
+        let key: marrow.PortEndpointKey = marrow.port_endpoint_key(dim, x, y, z, f, marrow.PORT_DOMAIN_ENERGY)
+        if lhk_tracked_port_find(st.tracked_ports.view_of(), key).is_some() {
+            let pv_src: marrow.PortView = lhk_query_port_endpoint(dim, x, y, z, f, marrow.PORT_DOMAIN_ENERGY)
+            if pv_src.present && pv_src.amount > 0i64 {
+                if marrow.WorldWrite.port_sync_state(
+                    dim, x, y, z, f, marrow.PORT_DOMAIN_ENERGY,
+                    0u64, 0u32, 0i64,
+                ) {
+                    st.port_sync_state_calls += 1u64
+                    avail = resource.sat_add_i64(avail, pv_src.amount)
+                    if pv_src.resource_hash != 0u64 {
+                        src_hash = pv_src.resource_hash
+                    }
+                }
+            }
+        }
+        let ei: u64 = 0u64
+        while ei < st.pending_energy_push.len() {
+            let ep: LhkPendingEnergyPush = st.pending_energy_push[ei]
+            if ep.dim == dim && ep.x == x && ep.y == y && ep.z == z && ep.face == f {
+                if ep.amount > 0i64 {
+                    avail = resource.sat_add_i64(avail, ep.amount)
+                    if src_hash == 0u64 && ep.resource_hash != 0u64 {
+                        src_hash = ep.resource_hash
+                    }
+                }
+                let _: Option<LhkPendingEnergyPush> = try {
+                    .Some(st.pending_energy_push.swap_remove(ei)?)
+                } catch {
+                    std.NotFound { .. } => .None,
+                }
+            } else {
+                ei += 1u64
+            }
+        }
+        if avail > 0i64 {
+            if src_hash == 0u64 {
+                src_hash = canon_fe
+            }
+            if node_opt is .Some(nid) {
+                if cid != graph.COMP_NONE && LaserWorld.is_loaded(st.world, nid) {
+                    let s: u64 = 0u64
+                    while s < SLOTS_PER_FACE && avail > 0i64 {
+                        let c: CardConfig = LaserWorld.get_card(st.world, nid, f, s)
+                        if c.kind == CARD_ENERGY && c.mode == MODE_EXTRACT && c.enabled != 0u8 {
+                            let targets: [LhkEnergyPushTarget; 64] = [lhk_energy_push_target_empty(); 64]
+                            let t_len: u64 = lhk_portbus_collect_energy_targets(st.world, nid, f, cid, c.channel, mut targets)
+                            let used: [bool; 64] = [false; 64]
+                            let pass: u64 = 0u64
+                            while pass < t_len && avail > 0i64 {
+                                let best: u64 = LHK_PUSH_MAX_TARGETS
+                                let ti: u64 = 0u64
+                                while ti < t_len {
+                                    if !used[ti] && (best == LHK_PUSH_MAX_TARGETS || targets[ti].prio > targets[best].prio) {
+                                        best = ti
+                                    }
+                                    ti += 1u64
+                                }
+                                if best == LHK_PUSH_MAX_TARGETS {
+                                    break
+                                }
+                                used[best] = true
+                                let tgt: LhkEnergyPushTarget = targets[best]
+                                if tgt.dim == dim && tgt.x == x && tgt.y == y && tgt.z == z {
+                                    pass += 1u64
+                                    continue
+                                }
+                                let pv_dst: marrow.PortView = lhk_query_port_endpoint(
+                                    tgt.dim, tgt.x, tgt.y, tgt.z, tgt.side, marrow.PORT_DOMAIN_ENERGY,
+                                )
+                                let got: i64 = lhk_portbus_insert_energy_target(tgt, pv_dst, avail, canon_fe, ek, false)
+                                if got > 0i64 {
+                                    avail -= got
+                                    forwarded = resource.sat_add_i64(forwarded, got)
+                                }
+                                pass += 1u64
+                            }
+                        }
+                        s += 1u64
+                    }
+                }
+            }
+            if avail > 0i64 {
+                if lhk_step_i32_checked(x, graph.dir_dx(f)) is .Some(nx) {
+                    if lhk_step_i32_checked(y, graph.dir_dy(f)) is .Some(ny) {
+                        if lhk_step_i32_checked(z, graph.dir_dz(f)) is .Some(nz) {
+                            let opp: u8 = mesh.face_opposite(f)
+                            let back: LhkEnergyPushTarget = LhkEnergyPushTarget {
+                                dim: dim, x: nx, y: ny, z: nz, side: opp, prio: 0i16, lim: 100u8,
+                            }
+                            let pv_back: marrow.PortView = lhk_query_port_endpoint(
+                                dim, nx, ny, nz, opp, marrow.PORT_DOMAIN_ENERGY,
+                            )
+                            let ret: i64 = lhk_portbus_insert_energy_target(back, pv_back, avail, src_hash, ek, false)
+                            if ret > 0i64 {
+                                avail -= ret
+                            }
+                        }
+                    }
+                }
+            }
+            if avail > 0i64 {
+                dropped = resource.sat_add_i64(dropped, avail)
+            }
+        }
+        f += 1u8
+    }
+    (forwarded, dropped)
+}
+
 priv fn lhk_portbus_drain_energy_push_ports(
     mut st: LaserLiveState,
 ) -> (i64, u32) needs { marrow.WorldRead, marrow.WorldWrite } {
@@ -11569,6 +11906,7 @@ priv fn lhk_portbus_drain_energy_push_ports(
         return (0i64, 0u32)
     }
     let ek: resource.ResourceKey = energy_key()
+    let canon_fe: u64 = lhk_canonical_energy_hash()
     let total_moved: i64 = 0i64
     let total_xfers: u32 = 0u32
     let pi: u64 = 0u64
@@ -11581,71 +11919,22 @@ priv fn lhk_portbus_drain_energy_push_ports(
                     let cid: u32 = graph.GridManager.component_of(st.world.grid, nid)
                     if cid != graph.COMP_NONE && LaserWorld.is_loaded(st.world, nid) {
                         let avail: i64 = pv_src.amount
-                        let src_hash: u64 = if pv_src.resource_hash != 0u64 { pv_src.resource_hash } else { ek.bits }
+                        let src_hash: u64 = if pv_src.resource_hash != 0u64 { pv_src.resource_hash } else { canon_fe }
                         let s: u64 = 0u64
                         while s < SLOTS_PER_FACE && avail > 0i64 {
                             let c: CardConfig = LaserWorld.get_card(st.world, nid, k.face, s)
                             if c.kind == CARD_ENERGY && c.mode == MODE_EXTRACT && c.enabled != 0u8 && c.extract_amt > 0i64 {
                                 let budget: i64 = if avail < c.extract_amt { avail } else { c.extract_amt }
-                                let t_dim: [i32; 64] = [0i32; 64]
-                                let t_x: [i32; 64] = [0i32; 64]
-                                let t_y: [i32; 64] = [0i32; 64]
-                                let t_z: [i32; 64] = [0i32; 64]
-                                let t_side: [u8; 64] = [0u8; 64]
-                                let t_prio: [i16; 64] = [0i16; 64]
-                                let t_lim: [u8; 64] = [100u8; 64]
-                                let t_len: u64 = 0u64
-                                let slots: u64 = graph.GridManager.slot_count(st.world.grid).to_u64()
-                                let dni: u64 = 0u64
-                                while dni < slots && t_len < LHK_PUSH_MAX_TARGETS {
-                                    let dnid: u32 = dni.to_u32()
-                                    if LaserWorld.is_alive(st.world, dnid)
-                                        && LaserWorld.is_loaded(st.world, dnid)
-                                        && graph.GridManager.component_of(st.world.grid, dnid) == cid
-                                        && dni < st.world.node_kind.len()
-                                        && st.world.node_kind[dni] == BLK_LASER_NODE.to_u8()
-                                    {
-                                        let ddim: i32 = st.world.grid.node_dim[dni]
-                                        let dpos: u64 = st.world.grid.node_pos[dni]
-                                        let df: u8 = 0u8
-                                        while df < graph.DIR_COUNT && t_len < LHK_PUSH_MAX_TARGETS {
-                                            if !(dnid == nid && df == k.face) && !LaserWorld.is_face_wrench_disabled(st.world, dnid, df) {
-                                                let ds: u64 = 0u64
-                                                while ds < SLOTS_PER_FACE && t_len < LHK_PUSH_MAX_TARGETS {
-                                                    let dc: CardConfig = LaserWorld.get_card(st.world, dnid, df, ds)
-                                                    if dc.kind == CARD_ENERGY
-                                                        && (dc.mode == MODE_INSERT || dc.mode == MODE_STOCK)
-                                                        && dc.enabled != 0u8
-                                                        && dc.channel == c.channel
-                                                    {
-                                                        let (tx, ty, tz) = graph.unpack_pos(graph.offset_pos(dpos, df))
-                                                        t_dim[t_len] = ddim
-                                                        t_x[t_len] = tx
-                                                        t_y[t_len] = ty
-                                                        t_z[t_len] = tz
-                                                        t_side[t_len] = CardConfig.effective_target_side(dc, df)
-                                                        t_prio[t_len] = dc.priority
-                                                        t_lim[t_len] = if dc.insert_limit_pct > 100u8 { 100u8 } else { dc.insert_limit_pct }
-                                                        t_len += 1u64
-                                                    }
-                                                    ds += 1u64
-                                                }
-                                            }
-                                            df += 1u8
-                                        }
-                                    }
-                                    dni += 1u64
-                                }
+                                let targets: [LhkEnergyPushTarget; 64] = [lhk_energy_push_target_empty(); 64]
+                                let t_len: u64 = lhk_portbus_collect_energy_targets(st.world, nid, k.face, cid, c.channel, mut targets)
                                 let used: [bool; 64] = [false; 64]
                                 let pass: u64 = 0u64
                                 while pass < t_len && budget > 0i64 && avail > 0i64 {
                                     let best: u64 = LHK_PUSH_MAX_TARGETS
                                     let ti: u64 = 0u64
                                     while ti < t_len {
-                                        if !used[ti] {
-                                            if best == LHK_PUSH_MAX_TARGETS || t_prio[ti] > t_prio[best] {
-                                                best = ti
-                                            }
+                                        if !used[ti] && (best == LHK_PUSH_MAX_TARGETS || targets[ti].prio > targets[best].prio) {
+                                            best = ti
                                         }
                                         ti += 1u64
                                     }
@@ -11653,82 +11942,34 @@ priv fn lhk_portbus_drain_energy_push_ports(
                                         break
                                     }
                                     used[best] = true
+                                    let tgt: LhkEnergyPushTarget = targets[best]
                                     let ask: i64 = if budget < avail { budget } else { avail }
                                     let pv_dst: marrow.PortView = lhk_query_port_endpoint(
-                                        t_dim[best],
-                                        t_x[best],
-                                        t_y[best],
-                                        t_z[best],
-                                        t_side[best],
-                                        marrow.PORT_DOMAIN_ENERGY,
+                                        tgt.dim, tgt.x, tgt.y, tgt.z, tgt.side, marrow.PORT_DOMAIN_ENERGY,
                                     )
-                                    if pv_dst.present && pv_dst.capacity > 0i64 && t_lim[best] < 100u8 {
-                                        let max_fill: i64 = (pv_dst.capacity / 100i64) * t_lim[best].to_i64()
-                                            + ((pv_dst.capacity % 100i64) * t_lim[best].to_i64()) / 100i64
-                                        let room: i64 = if max_fill > pv_dst.amount { max_fill - pv_dst.amount } else { 0i64 }
-                                        if room < ask {
-                                            ask = room
-                                        }
-                                    }
-                                    if ask > 0i64 {
-                                        let can: i64 = if pv_dst.present {
-                                            let rhash: u64 = if pv_dst.resource_hash != 0u64 { pv_dst.resource_hash } else { src_hash }
-                                            lhk_clamp_nonneg_le(
-                                                marrow.WorldWrite.port_insert(
-                                                    t_dim[best], t_x[best], t_y[best], t_z[best],
-                                                    pv_dst.face, marrow.PORT_DOMAIN_ENERGY, rhash, 0u32, ask, true,
-                                                ),
-                                                ask,
-                                            )
-                                        } else {
-                                            lhk_clamp_nonneg_le(
-                                                marrow.WorldWrite.storage_transfer(
-                                                    t_dim[best], t_x[best], t_y[best], t_z[best],
-                                                    t_side[best], ek, ask, true,
-                                                ).moved,
-                                                ask,
-                                            )
-                                        }
-                                        if can > 0i64 {
-                                            let rem_after: i64 = avail - can
-                                            let pub_hash: u64 = if rem_after > 0i64 { src_hash } else { 0u64 }
-                                            if marrow.WorldWrite.port_sync_state(
-                                                k.dim, k.x, k.y, k.z, k.face, marrow.PORT_DOMAIN_ENERGY,
-                                                pub_hash, 0u32, rem_after,
-                                            ) {
+                                    let can: i64 = lhk_portbus_insert_energy_target(tgt, pv_dst, ask, canon_fe, ek, true)
+                                    if can > 0i64 {
+                                        let rem_after: i64 = avail - can
+                                        let pub_hash: u64 = if rem_after > 0i64 { src_hash } else { 0u64 }
+                                        if marrow.WorldWrite.port_sync_state(
+                                            k.dim, k.x, k.y, k.z, k.face, marrow.PORT_DOMAIN_ENERGY,
+                                            pub_hash, 0u32, rem_after,
+                                        ) {
+                                            st.port_sync_state_calls += 1u64
+                                            let got: i64 = lhk_portbus_insert_energy_target(tgt, pv_dst, can, canon_fe, ek, false)
+                                            if got < can {
+                                                let restored: i64 = avail - got
+                                                let _: bool = marrow.WorldWrite.port_sync_state(
+                                                    k.dim, k.x, k.y, k.z, k.face, marrow.PORT_DOMAIN_ENERGY,
+                                                    if restored > 0i64 { src_hash } else { 0u64 }, 0u32, restored,
+                                                )
                                                 st.port_sync_state_calls += 1u64
-                                                let got: i64 = if pv_dst.present {
-                                                    let rhash: u64 = if pv_dst.resource_hash != 0u64 { pv_dst.resource_hash } else { src_hash }
-                                                    lhk_clamp_nonneg_le(
-                                                        marrow.WorldWrite.port_insert(
-                                                            t_dim[best], t_x[best], t_y[best], t_z[best],
-                                                            pv_dst.face, marrow.PORT_DOMAIN_ENERGY, rhash, 0u32, can, false,
-                                                        ),
-                                                        can,
-                                                    )
-                                                } else {
-                                                    lhk_clamp_nonneg_le(
-                                                        marrow.WorldWrite.storage_transfer(
-                                                            t_dim[best], t_x[best], t_y[best], t_z[best],
-                                                            t_side[best], ek, can, false,
-                                                        ).moved,
-                                                        can,
-                                                    )
-                                                }
-                                                if got < can {
-                                                    let restored: i64 = avail - got
-                                                    let _: bool = marrow.WorldWrite.port_sync_state(
-                                                        k.dim, k.x, k.y, k.z, k.face, marrow.PORT_DOMAIN_ENERGY,
-                                                        if restored > 0i64 { src_hash } else { 0u64 }, 0u32, restored,
-                                                    )
-                                                    st.port_sync_state_calls += 1u64
-                                                }
-                                                if got > 0i64 {
-                                                    avail -= got
-                                                    budget -= got
-                                                    total_moved = resource.sat_add_i64(total_moved, got)
-                                                    total_xfers += 1u32
-                                                }
+                                            }
+                                            if got > 0i64 {
+                                                avail -= got
+                                                budget -= got
+                                                total_moved = resource.sat_add_i64(total_moved, got)
+                                                total_xfers += 1u32
                                             }
                                         }
                                     }
@@ -12346,6 +12587,7 @@ priv fn lhk_apply_block_place(
     if bhash != 0u64 {
         if st.place_block(dim, x, y, z, bhash, clicked_face).is_some() {
             st.active_dim = dim
+            lhk_portbus_sync_node_ports(mut st)
             marrow.Save.mark_dirty()
             marrow.WorldWrite.mark_section_dirty(
                 dim,
@@ -12476,6 +12718,18 @@ priv fn lhk_apply_block_break(
                         return
                     }
                 }
+            }
+        }
+        if target_node.is_some() {
+            let (flushed_fe, dropped_fe) = lhk_portbus_flush_energy_push_at(mut st, dim, x, y, z)
+            if flushed_fe > 0i64 {
+                st.total_units_moved = resource.sat_add_i64(st.total_units_moved, flushed_fe)
+            }
+            if dropped_fe > 0i64 {
+                marrow.Core.log(
+                    marrow.LogLevel.Warn,
+                    "laserio: dropped ${dropped_fe} queued FE breaking node at (${dim}, ${x}, ${y}, ${z}); no accepting target or source neighbor",
+                )
             }
         }
         let was_open: bool = st.active_screen_kind != LIVE_SCREEN_NONE
@@ -13401,12 +13655,13 @@ pub fn on_player_leave() needs {
     }
 }
 
-/// Hook entrypoint for `HOOK_WORLD_LOAD`: unregisters tracked `PortBus` endpoints, releases
+/// Hook entrypoint for `HOOK_WORLD_LOAD`: unregisters stale tracked `PortBus` endpoints, releases
 /// cached GPU mesh handles, decodes the compressed `WorldSaveEnvelope` wrapping `MTLV` v1 and
-/// `MCP1` interned component patches, republishes active redstone outputs, and re-hydrates
-/// `.clot` tags and recipes via `marrow.Data.read_clot_section`.
+/// `MCP1` interned component patches, re-syncs loaded node `PortBus` endpoints and active redstone
+/// outputs, and re-hydrates `.clot` tags and recipes via `marrow.Data.read_clot_section`.
 pub fn on_world_load() needs {
     marrow.Core,
+    marrow.WorldRead,
     marrow.WorldWrite,
     marrow.Data,
     marrow.Save,
@@ -13430,6 +13685,7 @@ pub fn on_world_load() needs {
                 st.close_screen_calls += 1u64
             }
             if ok {
+                lhk_portbus_sync_node_ports(mut st)
                 lhk_republish_loaded_redstone(st.world)
                 if st.dirty {
                     marrow.Save.mark_dirty()
