@@ -24,5 +24,6 @@ Package {
         Dep { name: "craft", caps: [] },
         Dep { name: "world_pool", caps: [] },
         Dep { name: "storage", caps: [] },
+        Dep { name: "ai", caps: [] },
     ]
 }
