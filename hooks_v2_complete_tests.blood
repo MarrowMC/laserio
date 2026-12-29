@@ -1640,6 +1640,7 @@ test "hooks_v2_redstone_output_sided_weak_strong_reload_and_clear" {
 test "hooks_v2_redstone_input_comparator_mode_reads_world" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
+    marrow.sim_set_chunks_loaded(sim, 0i32, -1i32, -1i32, 1i32, 1i32, true)
 
     let pid: u32 = 78u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 64.0f64, z: 2.0f64 })
@@ -1729,6 +1730,7 @@ test "hooks_v2_redstone_input_comparator_mode_reads_world" {
 test "hooks_v2_redstone_no_redundant_writes_and_comparator_face_dedup" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
+    marrow.sim_set_chunks_loaded(sim, 0i32, -1i32, -1i32, 1i32, 1i32, true)
     let log = std.sync.Shared.new_mutex<LctRsCallLog>(LctRsCallLog {
         set_sided_calls: 0u32,
         comp_calls: 0u32,

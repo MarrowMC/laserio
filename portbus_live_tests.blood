@@ -302,6 +302,7 @@ test "portbus_live_cross_dim_advanced_connector_unsided_and_sneaky" {
 test "portbus_live_vanilla_fallback_mixed_and_boundary_safety" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
+    marrow.sim_set_chunks_loaded(sim, 0i32, -1i32, -1i32, 1i32, 1i32, true)
 
     let pid: u32 = 3u32
     let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 2.0f64, y: 65.0f64, z: 2.0f64 })
@@ -1088,6 +1089,7 @@ test "portbus_live_break_flushes_live_and_pending_push_energy" {
 test "portbus_live_dynamic_port_slots_query_and_storage_transfer_ex_guards" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
+    marrow.sim_set_chunks_loaded(sim, 0i32, -1i32, -1i32, 1i32, 1i32, true)
 
     let h_iron: u64 = content.id_hash_full("minecraft:iron_ingot")
     let h_sword: u64 = content.id_hash_full("minecraft:diamond_sword")
