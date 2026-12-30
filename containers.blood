@@ -488,8 +488,8 @@ pub fn new_filter_session(
     s
 }
 
-priv fn lc_key_is_fluid(key: resource.ResourceKey) -> bool {
-    resource.key_kind(key) is .Some(.Fluid)
+priv fn lc_key_is_mb(key: resource.ResourceKey) -> bool {
+    resource.key_kind(key) is .Some(.Fluid) || resource.key_kind(key) is .Some(.Chemical)
 }
 
 priv fn lc_filter_display_count(raw_amount: i64, is_fluid: bool, cap: i32) -> i32 {
@@ -538,13 +538,13 @@ priv fn lc_sync_filter_ghost_slot(
         && st.item_hash == prev_ch
         && st.meta_id == resource.key_meta_hash(prev.key)
         && lc_filter_key_matches_res_kind(prev.key, res_kind)
-    let is_fluid: bool = res_kind == content.RES_KIND_FLUID
+    let is_mb: bool = res_kind == content.RES_KIND_FLUID || res_kind == content.RES_KIND_CHEMICAL
     let cap: i32 = lc_filter_sync_cap(st.max_stack, res_kind)
     let next_amount: i64 = if (is_legacy_same || is_canonical_same)
-        && st.count == lc_filter_display_count(prev.amount, is_fluid, cap)
+        && st.count == lc_filter_display_count(prev.amount, is_mb, cap)
     {
         prev.amount
-    } else if is_fluid {
+    } else if is_mb {
         mb_to_fluid_units(st.count.to_i64())
     } else {
         st.count.to_i64()
@@ -577,12 +577,12 @@ priv fn lc_load_filter_def_into_session(
         if hash == 0u64 || resource.key_is_empty(entry.key) {
             let _: bool = s.set_slot(FILTER_SLOT_GHOST_START + i.to_u16(), storage.SlotStack.empty())
         } else {
-            let is_fluid: bool = if use_explicit_kind {
-                res_kind == content.RES_KIND_FLUID
+            let is_mb: bool = if use_explicit_kind {
+                res_kind == content.RES_KIND_FLUID || res_kind == content.RES_KIND_CHEMICAL
             } else {
-                lc_key_is_fluid(entry.key)
+                lc_key_is_mb(entry.key)
             }
-            let cnt: i32 = lc_filter_display_count(entry.amount, is_fluid, cap)
+            let cnt: i32 = lc_filter_display_count(entry.amount, is_mb, cap)
             let st: storage.SlotStack = storage.SlotStack.new(hash, cnt, cap, resource.key_meta_hash(entry.key))
             let _: bool = s.set_slot(FILTER_SLOT_GHOST_START + i.to_u16(), st)
         }
