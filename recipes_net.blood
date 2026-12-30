@@ -872,7 +872,7 @@ priv fn lrn_validate_card(c: CardConfig, allow_empty: bool) -> Option<LaserPacke
             return .Some(.OutOfBounds)
         }
     } else if c.kind == CARD_CHEMICAL {
-        if c.extract_amt < 1i64 || c.extract_amt > LASERIO_CFG_MAX_CHEM_MB {
+        if c.extract_amt < 1i64 || c.extract_amt > LASERIO_CFG_MAX_CHEM_UNITS {
             return .Some(.OutOfBounds)
         }
     } else {

@@ -259,10 +259,11 @@ test "containers_filter_fluid_count_converts_mb_and_preserves_unchanged_raw" {
     sync_filter_session_to_def_with_mods(s, mut fdef, content.RES_KIND_FLUID, mods)
     assert fdef.slots[0u64].amount == mb_to_fluid_units(253i64)
 
-    // Chemicals remain 1:1 in mB without multiplying by 81.
+    // Chemicals also use canonical 81 droplets/mB and preserve unchanged sub-mB remainders.
     let ck_oxy: content.CanonicalKey = canonical_chemical_key("mekanism", "oxygen")
     let fchem: FilterDef = FilterDef.new(FILTER_COUNT)
-    assert FilterDef.set_canonical_slot(mut fchem, 0u64, ck_oxy, 0u32, 250i64)
+    let raw_oxy: i64 = mb_to_fluid_units(250i64) + 17i64
+    assert FilterDef.set_canonical_slot(mut fchem, 0u64, ck_oxy, 0u32, raw_oxy)
     let sc: storage.ContainerSession = new_filter_session_for_resource(
         1u64,
         SCREEN_ID_FILTER,
@@ -275,9 +276,11 @@ test "containers_filter_fluid_count_converts_mb_and_preserves_unchanged_raw" {
     )
     load_filter_def_into_session_for_resource(fchem, mut sc, content.RES_KIND_CHEMICAL)
     assert sc.get_slot(FILTER_SLOT_GHOST_START).count == 250i32
+    sync_filter_session_to_def(sc, mut fchem, content.RES_KIND_CHEMICAL)
+    assert fchem.slots[0u64].amount == raw_oxy
     assert adjust_filter_count_slot(mut sc, FILTER_SLOT_GHOST_START, 1i64, content.RES_KIND_CHEMICAL) == 251i32
     sync_filter_session_to_def(sc, mut fchem, content.RES_KIND_CHEMICAL)
-    assert fchem.slots[0u64].amount == 251i64
+    assert fchem.slots[0u64].amount == mb_to_fluid_units(251i64)
 
     // Legacy load_filter_def_into_session also converts fluid units to mB and preserves clamped values.
     let fleg: FilterDef = FilterDef.new(FILTER_COUNT)

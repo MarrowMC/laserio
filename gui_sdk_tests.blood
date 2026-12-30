@@ -474,7 +474,7 @@ test "gui_sdk_card_screen_all_5_types_steppers_and_inline_filter_count" {
     lgst_set_right_click(sim, "laserio.card.amount")
     provide { marrow.SimHost(sim) } {
         on_hud_2d()
-        assert live_state_get_card(nid, graph.DIR_NORTH, 4u64).extract_amt == 14_999i64
+        assert live_state_get_card(nid, graph.DIR_NORTH, 4u64).extract_amt == 14_999i64 * CHEMICAL_UNITS_PER_MB
         reset_live_state()
     }
 }

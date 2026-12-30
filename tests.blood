@@ -200,11 +200,11 @@ test "overclocker_tick_and_rate_curves" {
     assert card_fluid_max_mb(4u8) == 40_000i64
     assert card_max_extract(CARD_FLUID, 4u8, DEFAULT_MAX_FE_TICK) == 40_000i64 * 81i64
 
-    assert card_max_extract(CARD_CHEMICAL, 0u8, DEFAULT_MAX_FE_TICK) == 15_000i64
-    assert card_max_extract(CARD_CHEMICAL, 1u8, DEFAULT_MAX_FE_TICK) == 60_000i64
-    assert card_max_extract(CARD_CHEMICAL, 2u8, DEFAULT_MAX_FE_TICK) == 120_000i64
-    assert card_max_extract(CARD_CHEMICAL, 3u8, DEFAULT_MAX_FE_TICK) == 180_000i64
-    assert card_max_extract(CARD_CHEMICAL, 4u8, DEFAULT_MAX_FE_TICK) == 240_000i64
+    assert card_max_extract(CARD_CHEMICAL, 0u8, DEFAULT_MAX_FE_TICK) == 15_000i64 * CHEMICAL_UNITS_PER_MB
+    assert card_max_extract(CARD_CHEMICAL, 1u8, DEFAULT_MAX_FE_TICK) == 60_000i64 * CHEMICAL_UNITS_PER_MB
+    assert card_max_extract(CARD_CHEMICAL, 2u8, DEFAULT_MAX_FE_TICK) == 120_000i64 * CHEMICAL_UNITS_PER_MB
+    assert card_max_extract(CARD_CHEMICAL, 3u8, DEFAULT_MAX_FE_TICK) == 180_000i64 * CHEMICAL_UNITS_PER_MB
+    assert card_max_extract(CARD_CHEMICAL, 4u8, DEFAULT_MAX_FE_TICK) == 240_000i64 * CHEMICAL_UNITS_PER_MB
 
     // Tierless Energy and Redstone cards ignore overclockers.
     assert card_min_tick_speed(CARD_ENERGY, 0u8) == 1u16

@@ -5492,7 +5492,8 @@ priv fn lhk_filter_slot_to_item_view(fdef: FilterDef, slot: u64, is_fluid: bool)
     if h == 0u64 || resource.key_is_empty(entry.key) {
         return marrow.item_view_empty()
     }
-    let disp: i64 = if is_fluid { fluid_units_to_mb(entry.amount) } else { entry.amount }
+    let is_mb: bool = is_fluid || (resource.key_kind(entry.key) is .Some(.Chemical))
+    let disp: i64 = if is_mb { fluid_units_to_mb(entry.amount) } else { entry.amount }
     let cnt_u32: u32 = if disp <= 0i64 {
         0u32
     } else if disp > 999_999_999i64 {
@@ -5831,7 +5832,7 @@ priv fn lhk_apply_card_field(mut st: LaserLiveState, field: u32, aux: u8, delta:
         }
         c.tick_speed = ct.to_u16()
     } else if field == LIO_CARD_FIELD_AMOUNT {
-        if c.kind == CARD_FLUID {
+        if c.kind == CARD_FLUID || c.kind == CARD_CHEMICAL {
             c.extract_amt = mb_to_fluid_units(delta)
         } else {
             c.extract_amt = delta
@@ -5919,7 +5920,7 @@ priv fn lhk_set_filter_ghost(
     } else {
         1i64
     }
-    let store_amt: i64 = if is_fluid { mb_to_fluid_units(clamped) } else { clamped }
+    let store_amt: i64 = if is_fluid || res_kind == content.RES_KIND_CHEMICAL { mb_to_fluid_units(clamped) } else { clamped }
     let ck: content.CanonicalKey = content.CanonicalKey.new(res_kind, key_hash)
     let _: bool = FilterDef.set_canonical_slot(mut fdef, slot, ck, meta_id, store_amt)
     if fdef.kind == FILTER_MOD {
@@ -6010,7 +6011,7 @@ priv fn lhk_apply_filter_action(
                     changed = true
                 }
             } else if fdef.kind == FILTER_COUNT && !resource.key_is_empty(fdef.slots[su].key) {
-                let cur_disp: i64 = if is_fluid { fluid_units_to_mb(fdef.slots[su].amount) } else { fdef.slots[su].amount }
+                let cur_disp: i64 = if is_mb { fluid_units_to_mb(fdef.slots[su].amount) } else { fdef.slots[su].amount }
                 let clear_z: bool = act.aux == LIO_GHOST_OP_DEC
                 let signed_d: i64 = if act.aux == LIO_GHOST_OP_DEC { resource.sat_sub_i64(0i64, act.delta) } else { act.delta }
                 let clamp_m: LioCountClampMode = if clear_z { .ClearAtZero } else { .KeepOne }
@@ -6018,7 +6019,7 @@ priv fn lhk_apply_filter_action(
                 if next_disp <= 0i64 && clear_z {
                     FilterDef.clear_slot(mut fdef, su)
                 } else {
-                    fdef.slots[su].amount = if is_fluid { mb_to_fluid_units(next_disp) } else { next_disp }
+                    fdef.slots[su].amount = if is_mb { mb_to_fluid_units(next_disp) } else { next_disp }
                 }
                 changed = true
             }

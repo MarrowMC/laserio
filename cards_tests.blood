@@ -1421,7 +1421,7 @@ test "ct_filter_count_scroll_gui_and_overclocker_tables" {
         assert card_fluid_max_mb(oc) == fluid_mb[idx]
         assert card_max_extract(CARD_FLUID, oc, DEFAULT_MAX_FE_TICK) == fluid_mb[idx] * FLUID_UNITS_PER_MB
         assert card_max_extract_amt(GUI_CARD_FLUID, oc) == fluid_mb[idx]
-        assert card_max_extract(CARD_CHEMICAL, oc, DEFAULT_MAX_FE_TICK) == chem_mb[idx]
+        assert card_max_extract(CARD_CHEMICAL, oc, DEFAULT_MAX_FE_TICK) == chem_mb[idx] * CHEMICAL_UNITS_PER_MB
         assert card_max_extract_amt(GUI_CARD_CHEMICAL, oc) == chem_mb[idx]
         oc += 1u8
     }

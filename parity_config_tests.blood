@@ -56,6 +56,7 @@ test "parity_config_parser_and_card_scaling_and_world_reclamp" {
     assert card_max_extract_cfg(CARD_FLUID, 2u8, cfg) == 24_000i64 * FLUID_UNITS_PER_MB
     assert card_chemical_max_mb_cfg(0u8, cfg) == 30_000i64
     assert card_chemical_max_mb_cfg(3u8, cfg) == 300_000i64
+    assert card_max_extract_cfg(CARD_CHEMICAL, 3u8, cfg) == 300_000i64 * CHEMICAL_UNITS_PER_MB
     assert card_max_extract_cfg(CARD_ENERGY, 0u8, cfg) == 2_500_000i64
     assert card_max_extract_cfg(CARD_ITEM, 0u8, cfg) == 8i64
 
@@ -80,9 +81,9 @@ test "parity_config_parser_and_card_scaling_and_world_reclamp" {
 
     let cc: CardConfig = CardConfig.new(CARD_CHEMICAL)
     cc.overclockers = 1u8
-    cc.extract_amt = 90_000i64
+    cc.extract_amt = 90_000i64 * CHEMICAL_UNITS_PER_MB
     assert LaserWorld.set_card(mut w, nid, graph.DIR_NORTH, 1u64, cc)
-    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 1u64).extract_amt == 90_000i64
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 1u64).extract_amt == 90_000i64 * CHEMICAL_UNITS_PER_MB
 
     let ec: CardConfig = CardConfig.new(CARD_ENERGY)
     ec.extract_amt = 2_000_000i64
@@ -99,7 +100,7 @@ test "parity_config_parser_and_card_scaling_and_world_reclamp" {
     LaserWorld.apply_config(mut w, low)
     assert w.max_fe_tick == 50_000i64
     assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 0u64).extract_amt == 2_000i64 * FLUID_UNITS_PER_MB
-    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 1u64).extract_amt == 10_000i64
+    assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 1u64).extract_amt == 10_000i64 * CHEMICAL_UNITS_PER_MB
     assert LaserWorld.get_card(w, nid, graph.DIR_NORTH, 2u64).extract_amt == 50_000i64
 }
 

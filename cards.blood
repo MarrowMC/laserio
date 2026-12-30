@@ -146,7 +146,7 @@ priv fn slice_eq_ascii_false(raw: [u8]) -> bool {
 /// - `12..18`: `priority` (`i16`), `tick_speed` (`u16`), `sleep_rem` (`u16`)
 /// - `18..20`: `backoff_shift` (`u8`), `enabled` (`u8`)
 /// - `20..32`: `filter_id` (`u32`), `router_ep` (`u32`), `resume_slot` (`u32`)
-/// - `32..40`: `extract_amt` (`i64`, canonical units: items, fluid droplets `81/mB`, chemical `mB`, or `FE`)
+/// - `32..40`: `extract_amt` (`i64`, canonical units: items, fluid droplets `81/mB`, chemical droplets `81/mB`, or `FE`)
 /// - `40..48`: `rr_cursor` (`u32`, persisted round-robin rotation), `reserved_pad` (`[u8; 4]`)
 @repr(C)
 @derive(Copy, Eq)
@@ -191,7 +191,7 @@ pub struct CardConfig {
     pub router_ep: u32,
     /// Cached last-hit source slot cursor for fast-path resume.
     pub resume_slot: u32,
-    /// Transfer cap per operation in canonical units (items, fluid droplets `81/mB`, chemical `mB`, or `FE`).
+    /// Transfer cap per operation in canonical units (items, fluid droplets `81/mB`, chemical droplets `81/mB`, or `FE`).
     pub extract_amt: i64,
     /// Persistent round-robin cursor preserved across chunk unloads, rebuilds, and saves.
     pub rr_cursor: u32,
@@ -237,7 +237,7 @@ pub fn card_fluid_max_mb_cfg(oc: u8, cfg: LaserRuntimeConfig) -> i64 {
     let c: i64 = clamp_card_oc(oc).to_i64()
     let base: i64 = if cfg.base_milli_buckets_fluid < 1i64 { 1i64 } else { cfg.base_milli_buckets_fluid }
     let mult: i64 = if cfg.multiplier_milli_buckets_fluid < 1i64 { 1i64 } else { cfg.multiplier_milli_buckets_fluid }
-    let scaled: i64 = c * mult
+    let scaled: i64 = if c == 0i64 { 0i64 } else if mult > resource.I64_MAX / c { resource.I64_MAX } else { c * mult }
     if scaled < base { base } else { scaled }
 }
 
@@ -248,7 +248,7 @@ pub fn card_chemical_max_mb_cfg(oc: u8, cfg: LaserRuntimeConfig) -> i64 {
     let c: i64 = clamp_card_oc(oc).to_i64()
     let base: i64 = if cfg.base_milli_buckets_chemical < 1i64 { 1i64 } else { cfg.base_milli_buckets_chemical }
     let mult: i64 = if cfg.multiplier_milli_buckets_chemical < 1i64 { 1i64 } else { cfg.multiplier_milli_buckets_chemical }
-    let scaled: i64 = c * mult
+    let scaled: i64 = if c == 0i64 { 0i64 } else if mult > resource.I64_MAX / c { resource.I64_MAX } else { c * mult }
     if scaled < base { base } else { scaled }
 }
 
@@ -266,9 +266,9 @@ pub fn card_max_extract_cfg(kind: u8, oc: u8, cfg: LaserRuntimeConfig) -> i64 {
     if kind == CARD_ITEM {
         if c == 0i64 { 8i64 } else { c * 16i64 }
     } else if kind == CARD_FLUID {
-        card_fluid_max_mb_cfg(oc, cfg) * FLUID_UNITS_PER_MB
+        mb_to_fluid_units(card_fluid_max_mb_cfg(oc, cfg))
     } else if kind == CARD_CHEMICAL {
-        card_chemical_max_mb_cfg(oc, cfg)
+        mb_to_fluid_units(card_chemical_max_mb_cfg(oc, cfg))
     } else if kind == CARD_ENERGY {
         if cfg.max_fe_tick < 1i64 { 1i64 } else { cfg.max_fe_tick }
     } else {
@@ -280,7 +280,7 @@ pub fn card_max_extract_cfg(kind: u8, oc: u8, cfg: LaserRuntimeConfig) -> i64 {
 ///
 /// - `CardItem`: `max(oc * 16, 8)` (`8, 16, 32, 48, 64` items)
 /// - `CardFluid`: `card_fluid_max_mb(oc) * 81` (`405000, 810000, 1620000, 2430000, 3240000` units)
-/// - `CardChemical`: `max(oc * 60000, 15000)` (`15000, 60000, 120000, 180000, 240000` mB)
+/// - `CardChemical`: `max(oc * 60000, 15000) * 81` (`1215000, 4860000, 9720000, 14580000, 19440000` units)
 /// - `CardEnergy`: `max(max_fe_tick, 1)` (tierless)
 /// - `CardRedstone` / `CardEmpty`: `0`
 @budget(max_heap_allocs: 0)
@@ -342,7 +342,7 @@ pub fn CardConfig.new(kind: u8) -> CardConfig {
         c.extract_amt = 0i64
         c.tick_speed = MIN_TICK_SPEED
     } else if kind == CARD_CHEMICAL {
-        c.extract_amt = 15_000i64
+        c.extract_amt = DEFAULT_BASE_MB_CHEMICAL * CHEMICAL_UNITS_PER_MB
         c.tick_speed = DEFAULT_TICK_SPEED
     }
     c
@@ -542,9 +542,9 @@ pub fn CardConfig.set_overclockers_cfg(mut c: CardConfig, oc: u8, cfg: LaserRunt
     CardConfig.sanitize_cfg(mut c, cfg)
 }
 
-/// Sets a `CardFluid`'s `extract_amt` in millibuckets (converting via `81` units/mB and clamping).
+/// Sets a `CardFluid` or `CardChemical`'s `extract_amt` in millibuckets (converting via `81` units/mB and clamping).
 pub fn CardConfig.set_extract_mb(mut c: CardConfig, mb: i64) {
-    if c.kind != CARD_FLUID {
+    if c.kind != CARD_FLUID && c.kind != CARD_CHEMICAL {
         return
     }
     c.extract_amt = mb_to_fluid_units(mb)
@@ -684,7 +684,7 @@ pub fn CardConfig.read_le(raw: [u8], at: u64) -> Option<CardConfig> {
 pub struct FilterSlotEntry {
     /// Target resource identity (`bits == 0` means empty ghost slot).
     pub key: resource.ResourceKey,
-    /// Target count in canonical units (items, fluid droplets `81/mB`, or chemical `mB`).
+    /// Target count in canonical units (items, fluid droplets `81/mB`, or chemical droplets `81/mB`).
     pub amount: i64,
 }
 

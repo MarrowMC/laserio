@@ -232,6 +232,8 @@ pub const LINK_FLAG_ADV: u16 = 1u16
 
 /// Canonical fluid droplets per millibucket (`81` units = `1 mB`).
 pub const FLUID_UNITS_PER_MB: i64 = 81i64
+/// Canonical chemical droplets per millibucket (`81` units = `1 mB`, matching `PORT_DOMAIN_CHEMICAL`).
+pub const CHEMICAL_UNITS_PER_MB: i64 = 81i64
 /// Millibuckets per bucket (`1,000 mB` = `1 Bucket`).
 pub const FLUID_MB_PER_BUCKET: i64 = 1000i64
 /// Canonical fluid droplets per bucket (`81,000` units = `1 Bucket`).

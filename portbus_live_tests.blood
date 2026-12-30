@@ -1211,3 +1211,97 @@ test "portbus_live_energy_canonical_hash_and_neighbor_adoption" {
     let .Some(vd) = marrow.sim_port_get(sim, k_dst) else { assert false; return }
     assert vs.amount == 0i64 && vd.amount == 5_000i64 && vd.resource_hash == canon_fe
 }
+
+test "issue_32_card_chemical_uses_81_droplets_per_mb_and_saturates" {
+    assert CHEMICAL_UNITS_PER_MB == 81i64
+    let def: CardConfig = CardConfig.new(CARD_CHEMICAL)
+    assert def.extract_amt == 15_000i64 * 81i64
+
+    // set_extract_mb works on CardChemical and clamps to canonical droplet max.
+    let c: CardConfig = CardConfig.new(CARD_CHEMICAL)
+    CardConfig.set_extract_mb(mut c, 2_500i64)
+    assert c.extract_amt == 2_500i64 * 81i64
+    CardConfig.set_extract_mb(mut c, resource.I64_MAX)
+    assert c.extract_amt == 15_000i64 * 81i64
+
+    // Max valid runtime config and unclamped I64_MAX never overflow.
+    let max_cfg: LaserRuntimeConfig = LaserRuntimeConfig {
+        base_milli_buckets_fluid: LASERIO_CFG_MAX_INT,
+        multiplier_milli_buckets_fluid: LASERIO_CFG_MAX_INT,
+        max_fe_tick: LASERIO_CFG_MAX_INT,
+        base_milli_buckets_chemical: LASERIO_CFG_MAX_INT,
+        multiplier_milli_buckets_chemical: LASERIO_CFG_MAX_INT,
+    }
+    assert card_max_extract_cfg(CARD_CHEMICAL, 4u8, max_cfg) == LASERIO_CFG_MAX_CHEM_UNITS
+    let huge_cfg: LaserRuntimeConfig = LaserRuntimeConfig {
+        base_milli_buckets_fluid: resource.I64_MAX,
+        multiplier_milli_buckets_fluid: resource.I64_MAX,
+        max_fe_tick: resource.I64_MAX,
+        base_milli_buckets_chemical: resource.I64_MAX,
+        multiplier_milli_buckets_chemical: resource.I64_MAX,
+    }
+    assert card_max_extract_cfg(CARD_CHEMICAL, 4u8, huge_cfg) == resource.I64_MAX
+    assert card_max_extract_cfg(CARD_FLUID, 4u8, huge_cfg) == resource.I64_MAX
+
+    // Chemical FilterCount ghost slot stores droplets (81/mB) and displays mB without setting is_fluid.
+    let cat: ResourceCatalog = ResourceCatalog.new()
+    let fdef: FilterDef = FilterDef.new(FILTER_COUNT)
+    let h_oxy: u64 = content.id_hash("mekanism", "oxygen")
+    lhk_set_filter_ghost(mut fdef, cat, 0u64, h_oxy, 0u32, 1_000i64, false, content.RES_KIND_CHEMICAL)
+    assert fdef.slots[0u64].amount == 81_000i64
+    let iv: marrow.ItemView = lhk_filter_slot_to_item_view(fdef, 0u64, false)
+    assert iv.count == 1_000u32 && !iv.is_fluid
+
+    // Live PortBus transfer: default un-overclocked CardChemical moves 15,000 * 81 = 1,215,000 droplets/op
+    // and preserves non-multiple-of-81 droplet remainders without loss.
+    let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    marrow.sim_set_chunks_loaded(sim, 0i32, -1i32, -1i32, 1i32, 1i32, true)
+    let pid: u32 = 1u32
+    let _: ai.EntityId = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x: 0.0f64, y: 64.0f64, z: 2.0f64 })
+    marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
+    provide { marrow.SimHost(sim) } {
+        reset_live_state()
+        on_init()
+    }
+    pblt_place_block(sim, pid, 0i32, 0i32, 64i32, 0i32, BLK_LASER_NODE, graph.DIR_UP)
+    pblt_place_block(sim, pid, 0i32, 2i32, 64i32, 0i32, BLK_LASER_NODE, graph.DIR_UP)
+    pblt_link_wrench(sim, pid, 0i32, 0i32, 64i32, 0i32, 0i32, 2i32, 64i32, 0i32)
+
+    let k_src: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, -1i32, 64i32, 0i32, mesh.FACE_EAST, marrow.PORT_DOMAIN_CHEMICAL)
+    let k_dst: marrow.PortEndpointKey = marrow.port_endpoint_key(0i32, 3i32, 64i32, 0i32, mesh.FACE_WEST, marrow.PORT_DOMAIN_CHEMICAL)
+    let total_drop: i64 = 1_215_019i64 // 15,000 mB + 19-droplet remainder
+    assert marrow.sim_port_register_full(sim, k_src, PBLT_SLOT_PRODUCER, marrow.PORT_ACCESS_EXTRACT, h_oxy, 0u32, total_drop, 2_000_000i64, 0u32)
+    assert marrow.sim_port_register_full(sim, k_dst, PBLT_SLOT_CONSUMER, marrow.PORT_ACCESS_INSERT, 0u64, 0u32, 0i64, 2_000_000i64, 0u32)
+
+    marrow.sim_set_active_mod_slot(sim, PBLT_SLOT_LASERIO)
+    provide { marrow.SimHost(sim) } {
+        let na: u32 = live_state_node_at(0i32, 0i32, 64i32, 0i32) ?? NODE_NONE
+        let nb: u32 = live_state_node_at(0i32, 2i32, 64i32, 0i32) ?? NODE_NONE
+        assert na != NODE_NONE && nb != NODE_NONE
+        let ext: CardConfig = CardConfig.new(CARD_CHEMICAL)
+        ext.mode = MODE_EXTRACT
+        let ins: CardConfig = CardConfig.new(CARD_CHEMICAL)
+        ins.mode = MODE_INSERT
+        assert live_state_set_card(na, graph.DIR_WEST, 0u64, ext)
+        assert live_state_set_card(nb, graph.DIR_EAST, 0u64, ins)
+        // First operation runs on tick 1 (sleep_rem == 0) and moves exactly 1,215,000 droplets.
+        on_server_tick()
+    }
+    let .Some(s1) = marrow.sim_port_get(sim, k_src) else { assert false; return }
+    let .Some(d1) = marrow.sim_port_get(sim, k_dst) else { assert false; return }
+    assert d1.amount == 1_215_000i64 && s1.amount == 19i64 && s1.amount + d1.amount == total_drop
+
+    // Next cycle (20 ticks) transfers the remaining 19 droplets with exact conservation.
+    provide { marrow.SimHost(sim) } {
+        let t: u32 = 0u32
+        while t < 20u32 {
+            on_server_tick()
+            t += 1u32
+        }
+        on_shutdown()
+    }
+    let .Some(s2) = marrow.sim_port_get(sim, k_src) else { assert false; return }
+    let .Some(d2) = marrow.sim_port_get(sim, k_dst) else { assert false; return }
+    assert s2.amount == 0i64 && d2.amount == total_drop
+}

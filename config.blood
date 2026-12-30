@@ -24,8 +24,10 @@ pub const LASERIO_CFG_MIN_INT: i64 = 1i64
 pub const LASERIO_CFG_MAX_INT: i64 = 2_147_483_647i64
 /// Stateless wire ceiling for `CardFluid.extract_amt` in canonical droplets (`4 * i32::MAX * 81`).
 pub const LASERIO_CFG_MAX_FLUID_UNITS: i64 = 2_147_483_647i64 * 4i64 * FLUID_UNITS_PER_MB
-/// Stateless wire ceiling for `CardChemical.extract_amt` in mB (`4 * i32::MAX`).
+/// Maximum configured `CardChemical` transfer rate in mB (`4 * i32::MAX`).
 pub const LASERIO_CFG_MAX_CHEM_MB: i64 = 2_147_483_647i64 * 4i64
+/// Stateless wire ceiling for `CardChemical.extract_amt` in canonical droplets (`4 * i32::MAX * 81`).
+pub const LASERIO_CFG_MAX_CHEM_UNITS: i64 = 2_147_483_647i64 * 4i64 * CHEMICAL_UNITS_PER_MB
 
 /// Runtime transfer-rate configuration matching upstream `Config.java` (`v1.9.11`).
 @derive(Copy, Eq)

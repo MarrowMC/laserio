@@ -1885,7 +1885,7 @@ pub fn draw_card_screen_sdk(
 
         // Row 3: Transfer Amount & Tick Speed (or Energy Limit %).
         if c.mode == MODE_EXTRACT || c.mode == MODE_STOCK || c.kind == CARD_ENERGY {
-            let disp_amt: i64 = if c.kind == CARD_FLUID { fluid_units_to_mb(c.extract_amt) } else { c.extract_amt }
+            let disp_amt: i64 = if c.kind == CARD_FLUID || c.kind == CARD_CHEMICAL { fluid_units_to_mb(c.extract_amt) } else { c.extract_amt }
             let amt_lbl: str = if c.kind == CARD_ENERGY {
                 "FE:${disp_amt}"
             } else if c.kind == CARD_FLUID || c.kind == CARD_CHEMICAL {
