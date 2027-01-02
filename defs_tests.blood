@@ -774,3 +774,25 @@ test "defs connector BLK_FACE_CLICKED opposite-face attachment matches MSH2 base
     let east_wall_base: content.QuarterBox = laser_connector_quarter_boxes(graph.dir_opposite(content.FACE_WEST))[2u64]
     assert east_wall_base.min_x == 60i16 && east_wall_base.max_x == 64i16
 }
+
+test "cardclear recipe IDs match the 5 canonical marrow_recipe filenames and stay out of vanilla recipe/" {
+    let expected: [str; 5] = [
+        "card_item_nbtclear",
+        "card_fluid_nbtclear",
+        "card_energy_nbtclear",
+        "card_redstone_nbtclear",
+        "card_chemical_nbtclear",
+    ]
+    let clot: Vec<u8> = build_laserio_mcnt_clot()
+    let raw: [u8] = clot.view_of()
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let rid: u32 = RECIPE_CARD_ITEM_NBTCLEAR + i.to_u32()
+        assert recipe_is_cardclear(rid)
+        assert recipe_json_filename(rid) == expected[i]
+        assert pack.lookup_asset(raw, "data/laserio/recipe/${expected[i]}.json") is .None
+        i += 1u64
+    }
+    assert !recipe_is_cardclear(RECIPE_CARD_CHEMICAL)
+    assert !recipe_is_cardclear(RECIPE_CARD_CHEMICAL_NBTCLEAR + 1u32)
+}

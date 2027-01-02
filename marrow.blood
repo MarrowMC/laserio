@@ -4,7 +4,7 @@ Mod {
     name: "LaserIO (Unofficial Marrow Port)"
     version: "0.0.8"
     side: .Both
-    sdk: "^0.3.16"
+    sdk: "^0.3.33"
     mc: ["26.4.1"]
     has_config_screen: true
     caps: [.Machine, .Render, .WorldRead, .WorldWrite, .Hud, .Input, .Assets, .Net]
