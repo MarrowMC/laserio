@@ -1,0 +1,11 @@
+{
+  "id": "laserio:cardclear",
+  "title_key": "category.laserio.cardclear",
+  "title": "Card Clear",
+  "icon": "laserio:card_item",
+  "workstations": [
+    "minecraft:crafting_table"
+  ],
+  "layout": "processing",
+  "sort_order": 10
+}

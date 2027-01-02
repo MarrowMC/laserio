@@ -699,7 +699,8 @@ pub fn build_laserio_pack() -> LaserContentPack {
 
     // 25 vanilla-compatible recipe datapack JSONs (20 core + 5 filter *_nbtclear). The 5 card *_nbtclear
     // recipes are left out: a vanilla shapeless recipe has no remainder, so it would destroy the filter
-    // and overclockers in the card. They stay in `data/laserio/marrow_recipe/`.
+    // and overclockers in the card. They are published in `data/laserio/marrow_recipe/` as canonical
+    // `laserio:cardclear` entries (with `MRCC` metadata in `data/laserio/marrow_recipe_category/cardclear.json`).
     let rid: u32 = 1u32
     while rid <= LASERIO_RECIPE_TOTAL {
         let rjson: str = build_laserio_recipe_json(rid)
